@@ -2,13 +2,97 @@
 #include "BLEDfuSecure.h"
 #include "BluetoothCommon.h"
 #include "HardwareRNG.h"
+#include "NRF52BleConnParams.h"
 #include "PowerFSM.h"
 #include "configuration.h"
 #include "main.h"
 #include "mesh/PhoneAPI.h"
 #include "mesh/mesh-pb-constants.h"
+#include "softdevice/ble_gap.h"
 #include <bluefruit.h>
 #include <utility/bonding.h>
+
+static uint16_t connectionHandle = BLE_CONN_HANDLE_INVALID;
+
+static ble_gap_conn_params_t makeConnParams(uint16_t minInterval, uint16_t maxInterval, uint16_t slaveLatency,
+                                            uint16_t supTimeout)
+{
+    ble_gap_conn_params_t params = {};
+    params.min_conn_interval = minInterval;
+    params.max_conn_interval = maxInterval;
+    params.slave_latency = slaveLatency;
+    params.conn_sup_timeout = supTimeout;
+    return params;
+}
+
+static void requestConnParams(uint16_t connHandle, const ble_gap_conn_params_t &params, const char *label)
+{
+    if (connHandle == BLE_CONN_HANDLE_INVALID || !Bluefruit.connected(connHandle)) {
+        return;
+    }
+
+    uint32_t err = sd_ble_gap_conn_param_update(connHandle, &params);
+    if (err == NRF_SUCCESS) {
+        LOG_INFO("BLE %s conn params: %u-%u ms interval, latency=%u, %u ms timeout",
+                 label, params.min_conn_interval * 5 / 4, params.max_conn_interval * 5 / 4, params.slave_latency,
+                 params.conn_sup_timeout * 10);
+    } else {
+        LOG_WARN("BLE %s conn param update failed: 0x%08lx", label, (unsigned long)err);
+    }
+}
+
+static void requestFastConnParams(uint16_t connHandle)
+{
+    requestConnParams(connHandle,
+                      makeConnParams(NRF52_BLE_CONN_FAST_MIN_INTERVAL, NRF52_BLE_CONN_FAST_MAX_INTERVAL,
+                                     NRF52_BLE_CONN_FAST_SLAVE_LATENCY, NRF52_BLE_CONN_FAST_SUP_TIMEOUT),
+                      "fast");
+}
+
+static void requestSlowConnParams(uint16_t connHandle)
+{
+    requestConnParams(connHandle,
+                      makeConnParams(NRF52_BLE_CONN_SLOW_MIN_INTERVAL, NRF52_BLE_CONN_SLOW_MAX_INTERVAL,
+                                     NRF52_BLE_CONN_SLOW_SLAVE_LATENCY, NRF52_BLE_CONN_SLOW_SUP_TIMEOUT),
+                      "slow");
+}
+
+static void setPpcp()
+{
+    ble_gap_conn_params_t ppcp =
+        makeConnParams(NRF52_BLE_PPCP_MIN_INTERVAL, NRF52_BLE_PPCP_MAX_INTERVAL, NRF52_BLE_PPCP_SLAVE_LATENCY,
+                       NRF52_BLE_PPCP_SUP_TIMEOUT);
+    uint32_t err = sd_ble_gap_ppcp_set(&ppcp);
+    if (err == NRF_SUCCESS) {
+        LOG_INFO("BLE PPCP: %u-%u ms interval, latency=%u, %u ms timeout", ppcp.min_conn_interval * 5 / 4,
+                 ppcp.max_conn_interval * 5 / 4, ppcp.slave_latency, ppcp.conn_sup_timeout * 10);
+    } else {
+        LOG_WARN("BLE PPCP set failed: 0x%08lx", (unsigned long)err);
+    }
+}
+
+static void onBleGapEvent(ble_evt_t *evt)
+{
+    if (evt->header.evt_id != BLE_GAP_EVT_CONN_PARAM_UPDATE_REQUEST) {
+        return;
+    }
+
+    uint16_t connHandle = evt->evt.gap_evt.conn_handle;
+    if (connHandle != connectionHandle) {
+        return;
+    }
+
+    const auto &requested = evt->evt.gap_evt.params.conn_param_update_request.conn_params;
+    LOG_INFO("BLE central conn param request: %u-%u ms interval, latency=%u, %u ms timeout",
+             requested.min_conn_interval * 5 / 4, requested.max_conn_interval * 5 / 4, requested.slave_latency,
+             requested.conn_sup_timeout * 10);
+
+    // NULL accepts the request using our PPCP values
+    uint32_t err = sd_ble_gap_conn_param_update(connHandle, nullptr);
+    if (err != NRF_SUCCESS) {
+        LOG_WARN("BLE accept conn param request failed: 0x%08lx", (unsigned long)err);
+    }
+}
 static BLEService meshBleService = BLEService(BLEUuid(MESH_SERVICE_UUID_16));
 static BLECharacteristic fromNum = BLECharacteristic(BLEUuid(FROMNUM_UUID_16));
 static BLECharacteristic fromRadio = BLECharacteristic(BLEUuid(FROMRADIO_UUID_16));
@@ -32,7 +116,6 @@ static uint8_t toRadioBytes[meshtastic_ToRadio_size];
 // Last ToRadio value received from the phone
 static uint8_t lastToRadio[MAX_TO_FROM_RADIO_SIZE];
 
-static uint16_t connectionHandle;
 static bool passkeyShowing;
 
 class BluetoothPhoneAPI : public PhoneAPI
@@ -46,6 +129,18 @@ class BluetoothPhoneAPI : public PhoneAPI
 
         LOG_INFO("BLE notify fromNum");
         fromNum.notify32(fromRadioNum);
+    }
+
+    virtual void onConfigStart() override
+    {
+        LOG_INFO("BLE onConfigStart");
+        requestFastConnParams(connectionHandle);
+    }
+
+    virtual void onConfigComplete() override
+    {
+        LOG_INFO("BLE onConfigComplete");
+        requestSlowConnParams(connectionHandle);
     }
 
     /// Check the current underlying physical link to see if the client is currently connected
@@ -65,6 +160,11 @@ void onConnect(uint16_t conn_handle)
     char central_name[32] = {0};
     connection->getPeerName(central_name, sizeof(central_name));
     LOG_INFO("BLE Connected to %s", central_name);
+
+    // No-pin mode: onConnectionSecured is not used; request fast params here until config completes
+    if (config.bluetooth.mode == meshtastic_Config_BluetoothConfig_PairingMode_NO_PIN) {
+        requestFastConnParams(conn_handle);
+    }
 
     // Notify UI (or any other interested firmware components)
     meshtastic::BluetoothStatus newStatus(meshtastic::BluetoothStatus::ConnectionState::CONNECTED);
@@ -131,17 +231,15 @@ void startAdv(void)
     Bluefruit.Advertising.addService(meshBleService);
     /* Start Advertising
      * - Enable auto advertising if disconnected
-     * - Interval:  fast mode = 20 ms, slow mode = 417,5 ms
-     * - Timeout for fast mode is 30 seconds
+     * - Fast: 152.5 ms (244 units), slow: 1 s (1600 units). Fast for 30 s then slow.
      * - Start(timeout) with timeout = 0 will advertise forever (until connected)
-     *
-     * For recommended advertising interval
-     * https://developer.apple.com/library/content/qa/qa1931/_index.html
      */
     Bluefruit.Advertising.restartOnDisconnect(true);
-    Bluefruit.Advertising.setInterval(32, 668); // in unit of 0.625 ms
-    Bluefruit.Advertising.setFastTimeout(30);   // number of seconds in fast mode
+    Bluefruit.Advertising.setInterval(244, 1600); // min 152.5 ms, max 1 s; unit = 0.625 ms
+    Bluefruit.Advertising.setFastTimeout(30);     // use fast interval for 30 s, then slow
     Bluefruit.Advertising.start(0); // 0 = Don't stop advertising after n seconds.  FIXME, we should stop advertising after X
+    // Set TX power for advertising role so actual radiated power and advertised value are +4 dBm
+    (void)sd_ble_gap_tx_power_set(BLE_GAP_TX_POWER_ROLE_ADV, 0, 4);
 }
 // Just ack that the caller is allowed to read
 static void authorizeRead(uint16_t conn_hdl)
@@ -265,6 +363,10 @@ void NRF52Bluetooth::setup()
     Bluefruit.autoConnLed(false);
     Bluefruit.configPrphBandwidth(BANDWIDTH_MAX);
     Bluefruit.begin();
+    Bluefruit.setEventCallback(onBleGapEvent);
+    setPpcp();
+    Bluefruit.setTxPower(4); // +4 dBm (default 0 dBm; max for nRF52840 is +4 dBm)
+    (void)sd_ble_gap_tx_power_set(BLE_GAP_TX_POWER_ROLE_ADV, 0, 4); // so scan response and ADV use +4 dBm
     // Clear existing data.
     Bluefruit.Advertising.stop();
     Bluefruit.Advertising.clearData();
@@ -316,9 +418,10 @@ void NRF52Bluetooth::setup()
     // See https://github.com/meshtastic/firmware/pull/8858 for measurements.  We are dealing with microamp savings anyway so not
     // worth dying on a hill here.
 
-    Bluefruit.Periph.setConnSlaveLatency(0);
-    // 1.25 ms units - so min, max is 15, 100 ms range.
-    Bluefruit.Periph.setConnInterval(12, 80);
+    // Upstream sets latency=0, 15-100 ms here; we use the NRF52BleConnParams.h power-save PPCP
+    // profile set via setPpcp() above instead, so don't override it.
+    // Bluefruit.Periph.setConnSlaveLatency(0);
+    // Bluefruit.Periph.setConnInterval(12, 80);
 
 #ifndef BLE_DFU_SECURE
     bledfu.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_ENC_WITH_MITM);
@@ -348,9 +451,10 @@ void NRF52Bluetooth::setup()
 void NRF52Bluetooth::resumeAdvertising()
 {
     Bluefruit.Advertising.restartOnDisconnect(true);
-    Bluefruit.Advertising.setInterval(32, 668); // in unit of 0.625 ms
-    Bluefruit.Advertising.setFastTimeout(30);   // number of seconds in fast mode
+    Bluefruit.Advertising.setInterval(244, 1600); // min 152.5 ms, max 1 s; unit = 0.625 ms
+    Bluefruit.Advertising.setFastTimeout(30);     // number of seconds in fast mode
     Bluefruit.Advertising.start(0);
+    (void)sd_ble_gap_tx_power_set(BLE_GAP_TX_POWER_ROLE_ADV, 0, 4);
 }
 /// Given a level between 0-100, update the BLE attribute
 void updateBatteryLevel(uint8_t level)
@@ -368,6 +472,8 @@ void NRF52Bluetooth::clearBonds()
 void NRF52Bluetooth::onConnectionSecured(uint16_t conn_handle)
 {
     LOG_INFO("BLE connection secured");
+    connectionHandle = conn_handle;
+    requestFastConnParams(conn_handle);
 }
 bool NRF52Bluetooth::onPairingPasskey(uint16_t conn_handle, uint8_t const passkey[6], bool match_request)
 {
