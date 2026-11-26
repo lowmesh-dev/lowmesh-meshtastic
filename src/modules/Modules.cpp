@@ -2,6 +2,9 @@
 #if !MESHTASTIC_EXCLUDE_INPUTBROKER
 #include "buzz/BuzzerFeedbackThread.h"
 #include "modules/SystemCommandsModule.h"
+#ifdef LOWMESH_POCKET
+#include "lowmesh/LowMeshModule.h"
+#endif
 #endif
 #include "modules/StatusLEDModule.h"
 #if !MESHTASTIC_EXCLUDE_REPLYBOT
@@ -131,6 +134,9 @@
  */
 void setupModules()
 {
+#ifdef LOWMESH_POCKET
+    lowMeshModule = new LowMeshModule(); // device type / PRO info for the LowMesh app (port LOWMESH_INFO_PORT)
+#endif
 #if (HAS_BUTTON || ARCH_PORTDUINO) && !MESHTASTIC_EXCLUDE_INPUTBROKER
     if (config.display.displaymode != meshtastic_Config_DisplayConfig_DisplayMode_COLOR) {
         inputBroker = new InputBroker();

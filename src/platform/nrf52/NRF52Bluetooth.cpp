@@ -5,6 +5,9 @@
 #ifdef LOWMESH_BLE_CONN_PARAMS
 #include "NRF52BleConnParams.h"
 #endif // LOWMESH_BLE_CONN_PARAMS
+#ifdef LOWMESH_POCKET
+#include "lowmesh/LowMeshDevice.h"
+#endif
 #include "PowerFSM.h"
 #include "SPILock.h"
 #include "configuration.h"
@@ -352,6 +355,13 @@ void startAdv(void)
     // Include Name
     // Bluefruit.Advertising.addName();
     Bluefruit.Advertising.addService(meshBleService);
+#ifdef LOWMESH_POCKET
+    // LowMesh manufacturer data so the app can list device type / PRO before connecting (fills the 31-byte packet)
+    uint8_t lowmeshAdv[7];
+    const size_t lowmeshAdvLen = lowmesh::encodeAdvData(lowmeshAdv, sizeof(lowmeshAdv));
+    if (!Bluefruit.Advertising.addManufacturerData(lowmeshAdv, lowmeshAdvLen))
+        LOG_WARN("BLE: no room for LowMesh manufacturer data in advertising");
+#endif
     /* Start Advertising
      * - Enable auto advertising if disconnected
 #ifdef LOWMESH_BLE_CONN_PARAMS
@@ -593,7 +603,13 @@ void NRF52Bluetooth::setup()
 #endif
     // Configure and Start the Device Information Service
     LOG_INFO("Init the Device Information Service");
+#ifdef LOWMESH_POCKET
+    bledis.setManufacturer(lowmesh::companyName);
+    bledis.setModel(lowmesh::modelString());
+    bledis.setHardwareRev(LOWMESH_HW_REV);
+#else
     bledis.setModel(optstr(HW_VERSION));
+#endif
     bledis.setFirmwareRev(optstr(APP_VERSION));
     bledis.begin();
     // Start the BLE Battery Service and set it to 100%

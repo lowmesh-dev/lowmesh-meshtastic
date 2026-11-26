@@ -63,6 +63,33 @@ Every change to a shared `src/` file is behind a flag that only the `lowmesh_poc
 | Notify/LED | Status LED doesn't fight ext-notif on a shared pin | `StatusLEDModule.cpp` | `LOWMESH_BUZZER` | **PR candidate** |
 | GNSS | L76K/LC76G NMEA baud discovery, CAS init, passive detect, L76K probed before Airoha, GPS_DEBUG status. | `src/gps/GPS.cpp/.h` | `GPS_L76K`, `GPS_DEBUG` | partly |
 | Fix | `SafeFile` flush before close | `src/SafeFile.cpp` | none | **PR candidate** |
+| Identity | PRO detection: SHT40 at 0x44 in the boot I2C scan = PRO. Standard units get GPS mode NOT_PRESENT (GPS never created, `PIN_GPS_EN` driven off); PRO units default to `LOWMESH_PRO_DEFAULT_GPS_MODE` (DISABLED; ENABLED in the gpsdebug env) | `src/lowmesh/LowMeshDevice.*`, 2 hooks in `src/main.cpp`, `variantDefaultConfig()` | `LOWMESH_POCKET` | no |
+| Identity | `hw_model` = PRIVATE_HW (255), so official apps/updaters never offer stock RAK4631 firmware | `src/platform/nrf52/architecture.h` hook | `LOWMESH_HW_VENDOR` | no |
+| Identity | Info packet on port 258, BLE DIS strings, BLE advertising manufacturer data (see below) | `src/lowmesh/LowMeshModule.*`, `src/modules/Modules.cpp`, `NRF52Bluetooth.cpp` | `LOWMESH_POCKET` | no |
+| Identity | USB manufacturer "LowMesh", product "LowMesh Pocket-<device>" (VID:PID still 239A:8029) | `boards/lowmesh_pocket.json`, `board_build.usb_product` per env | own env | n/a |
+
+## Device identity (for the LowMesh app)
+
+| Where | What |
+|---|---|
+| App protocol handshake | `metadata.hw_model` = 255 (PRIVATE_HW), `my_info.pio_env` = `lowmesh-pocket-<device>` |
+| App protocol, port 258 | Send a MeshPacket to your own node number, `decoded.portnum` = 258, `want_response` = true, payload `{0x01}` (or empty). The reply comes back on port 258. Same over BLE, USB serial and TCP. |
+| BLE scan (advertising) | Manufacturer data (AD type 0xFF), 7 bytes: company id `0xFFFF` (LE) `FF FF`, `'L' 'M'`, format version, device type, flags |
+| BLE Device Information Service | Manufacturer `LowMesh`, Model `Pocket-Ranger PRO` / `Pocket-Ranger`, Hardware Rev `LOWMESH_HW_REV`, Firmware Rev = firmware version |
+| USB descriptor | Manufacturer `LowMesh`, Product `LowMesh Pocket-<device>` |
+
+Info reply payload, format v1:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `'L' 'M'` |
+| 2 | 1 | format version (1) |
+| 3 | 1 | device type: 1 Pocket-Scout, 2 Pocket-Ranger, 3 Pocket-Solar |
+| 4 | 1 | flags: bit0 PRO, bit1 GNSS, bit2 SHT40 |
+| 5 | 1 | reserved (0) |
+| 6 | … | NUL-terminated strings: company, model, hardware rev, firmware version |
+
+Example (Pocket-Ranger PRO): `4C 4D 01 02 07 00` `LowMesh\0` `Pocket-Ranger\0` `1.0\0` `2.8.2.<hash>\0`.
 
 Dropped in the 2.8.2 port:
 - **SHT4x readSerial fallback.** 2.8.2 replaced `SHT4XSensor` with the generic `SHTXXSensor`, which doesn't call `readSerial()`. Verify on hardware that the SHT40 is detected.
@@ -70,4 +97,6 @@ Dropped in the 2.8.2 port:
 
 ## To do
 
-- Add `src/lowmesh/`: device identity, PRO detection and the custom app command module.
+- Custom app commands (voice enable, …) on the LowMesh module.
+- BaseCamp-PoE variant.
+- A Bluetooth SIG company id to replace `0xFFFF`; a LowMesh URL in `boards/lowmesh_pocket.json`.
