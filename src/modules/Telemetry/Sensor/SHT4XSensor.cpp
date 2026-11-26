@@ -13,20 +13,27 @@ bool SHT4XSensor::initDevice(TwoWire *bus, ScanI2C::FoundDevice *dev)
 {
     LOG_INFO("Init sensor: %s", sensorName);
 
-    uint32_t serialNumber = 0;
-
     status = sht4x.begin(bus);
     if (!status) {
+        initI2CSensor();
         return status;
     }
 
-    serialNumber = sht4x.readSerial();
+    // Allow time after soft-reset (inside begin) before the next command.
+    delay(10);
+
+    uint32_t serialNumber = sht4x.readSerial();
     if (serialNumber != 0) {
-        LOG_DEBUG("serialNumber : %x", serialNumber);
-        status = 1;
+        LOG_DEBUG("serialNumber: %x", serialNumber);
     } else {
-        LOG_DEBUG("Error trying to execute readSerial(): ");
-        status = 0;
+        // readSerial() can fail after the boot I2C scan only read 2 of 6 serial bytes.
+        // Verify the sensor with a real measurement instead of rejecting it here.
+        LOG_DEBUG("readSerial() failed, verifying with measurement");
+        sensors_event_t humidity, temp;
+        status = sht4x.getEvent(&humidity, &temp);
+        if (!status) {
+            LOG_DEBUG("SHT4X measurement verification failed");
+        }
     }
 
     initI2CSensor();
