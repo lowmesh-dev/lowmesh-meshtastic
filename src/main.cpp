@@ -204,6 +204,10 @@ void setupNicheGraphics();
 #include "nicheGraphics.h"
 #endif
 
+#ifdef LOWMESH_POCKET
+#include "lowmesh/LowMeshDevice.h"
+#endif
+
 #if defined(HW_SPI1_DEVICE) && defined(ARCH_ESP32)
 #if defined(HAS_SDCARD) && defined(SDCARD_USE_SPI1)
 // Reuse FSCommon's SPI_HSPI instance to avoid double-initializing SPI2_HOST in arduino-esp32 3.x.
@@ -847,6 +851,9 @@ void setup()
     scannerToSensorsMap(i2cScanner, ScanI2C::DeviceType::MLX90614, meshtastic_TelemetrySensorType_MLX90614);
     scannerToSensorsMap(i2cScanner, ScanI2C::DeviceType::ICM20948, meshtastic_TelemetrySensorType_ICM20948);
     scannerToSensorsMap(i2cScanner, ScanI2C::DeviceType::MAX30102, meshtastic_TelemetrySensorType_MAX30102);
+#ifdef LOWMESH_POCKET
+    lowmesh::detectHardware(*i2cScanner); // PRO or standard, before NodeDB installs any defaults
+#endif
 #endif
 
 #ifdef HAS_SDCARD
@@ -1053,6 +1060,10 @@ void setup()
 #endif
 
     readFromRTC(); // read the main CPU RTC at first (in case we can't get GPS time)
+
+#ifdef LOWMESH_POCKET
+    lowmesh::applyHardwareConfig(); // standard units: GPS NOT_PRESENT, so it is never created below
+#endif
 
 #if !MESHTASTIC_EXCLUDE_GPS
     // If we're taking on the repeater role, ignore GPS

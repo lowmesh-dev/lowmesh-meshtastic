@@ -99,9 +99,12 @@ void variant_nrf52LoopHook(void)
 #endif
 
 // LowMesh defaults on factory reset (runs at the end of NodeDB::installDefaultConfig)
+#include "lowmesh/LowMeshDevice.h"
 #include "mesh/NodeDB.h"
 void variantDefaultConfig()
 {
+    // PRO is known here: the boot I2C scan runs before NodeDB installs defaults
+    config.position.gps_mode = lowmesh::defaultGpsMode();
     config.device.buzzer_mode = meshtastic_Config_DeviceConfig_BuzzerMode_ALL_ENABLED;
     config.device.button_gpio = PIN_BUTTON1;
     config.device.buzzer_gpio = 0; // buzzer off until enabled with a long-long press or from the app
