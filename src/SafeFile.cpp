@@ -67,6 +67,7 @@ bool SafeFile::close()
         return false;
 
     spiLock->lock();
+    f.flush(); // Ensure data is committed to flash before close (avoids losing config on quick reset)
     f.close();
     spiLock->unlock();
 
