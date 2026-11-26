@@ -17,6 +17,12 @@
 #include "Channels.h"
 #include "MeshService.h"
 #include "NodeDB.h"
+#ifdef LOWMESH_BUZZER
+#ifdef ARCH_NRF52
+#include <nrf.h>
+#endif
+#include "RTC.h"
+#endif // LOWMESH_BUZZER
 #include "Router.h"
 #include "buzz/buzz.h"
 #include "configuration.h"
@@ -98,6 +104,22 @@ int32_t ExternalNotificationModule::runOnce()
 #if defined(HAS_I2S_SPEAKER_NRF52)
         isRtttlPlaying = isRtttlPlaying || nrf52RtttlPlayer.isPlaying();
 #endif
+#ifdef LOWMESH_BUZZER
+        // When buzzer is disabled we never call rtttl::play(), so the library never reaches
+        // end-of-song and never calls rtttl::stop() - so isRtttlPlaying can stay true and the
+        // stop condition never fires. Mirror "end of playback" by clearing RTTTL state when
+        // we're not using the PWM buzzer.
+        bool usingPwmBuzzer = moduleConfig.external_notification.use_pwm && config.device.buzzer_gpio && canBuzz();
+        if (isNagging && !usingPwmBuzzer) {
+            rtttl::stop();
+            isRtttlPlaying = rtttl::isPlaying();
+#ifdef HAS_I2S
+            if (moduleConfig.external_notification.use_i2s_as_buzzer) {
+                isRtttlPlaying = isRtttlPlaying || audioThread->isPlaying();
+            }
+#endif
+        }
+#endif // LOWMESH_BUZZER
         // isNagging is the armed flag; nagCycleCutoff is only a deadline while it is set, so
         // short-circuit before the comparison. `millis() + durationMs` can land on any value.
         const bool nagWindowExpired = !isNagging || Throttle::deadlinePassed(nagCycleCutoff);
@@ -193,6 +215,14 @@ int32_t ExternalNotificationModule::runOnce()
             delay = EXT_NOTIFICATION_FAST_THREAD_MS;
         }
 #endif
+#ifdef LOWMESH_BUZZER
+
+        // When buzzer is disabled, PWM/I2S blocks don't run, so delay can stay at 1000ms.
+        // Cap it so we still check the stop condition frequently - otherwise the LED never stops.
+        if (isNagging && delay > EXT_NOTIFICATION_FAST_THREAD_MS) {
+            delay = EXT_NOTIFICATION_FAST_THREAD_MS;
+        }
+#endif // LOWMESH_BUZZER
 
         return delay;
     }
@@ -299,6 +329,17 @@ void ExternalNotificationModule::stopNow()
     LOG_INFO("Turning off external notification: ");
     LOG_INFO("Stop RTTTL playback");
     rtttl::stop();
+#ifdef LOWMESH_BUZZER
+#if defined(PIN_BUZZER) && PIN_BUZZER
+    // Explicitly power down PWM buzzer pin - floating/undefined state can cause ~110mA leakage
+    if (moduleConfig.external_notification.use_pwm) {
+        uint8_t pin = config.device.buzzer_gpio ? config.device.buzzer_gpio : PIN_BUZZER;
+        noTone(pin);
+        pinMode(pin, OUTPUT);
+        digitalWrite(pin, LOW);
+    }
+#endif
+#endif // LOWMESH_BUZZER
 #ifdef HAS_I2S
     LOG_INFO("Stop audioThread playback");
     audioThread->stop();
@@ -394,6 +435,42 @@ ExternalNotificationModule::ExternalNotificationModule()
         externalTurnedOn[0] = 0;
         if (moduleConfig.external_notification.output_vibra) {
             LOG_INFO("Use Pin %i for vibra motor", moduleConfig.external_notification.output_vibra);
+#ifdef LOWMESH_BUZZER
+            pinMode(moduleConfig.external_notification.output_vibra, OUTPUT);
+            setExternalState(1, false);
+            externalTurnedOn[1] = 0;
+        }
+        if (moduleConfig.external_notification.output_buzzer && canBuzz() && !moduleConfig.external_notification.use_pwm) {
+            LOG_INFO("Use Pin %i for buzzer", moduleConfig.external_notification.output_buzzer);
+            pinMode(moduleConfig.external_notification.output_buzzer, OUTPUT);
+            setExternalState(2, false);
+            externalTurnedOn[2] = 0;
+        } else if (config.device.buzzer_gpio) {
+            // PWM mode: only init when buzzer_gpio is set (Unset/0 means user disabled via 4s hold)
+            LOG_INFO("Use Pin %i in PWM mode", config.device.buzzer_gpio);
+            pinMode(config.device.buzzer_gpio, OUTPUT);
+#ifdef ARCH_NRF52
+            // High drive (~9mA vs ~2mA) for louder buzzer output
+            uint32_t pin = config.device.buzzer_gpio;
+            if (pin < 32) {
+                NRF_P0->PIN_CNF[pin] = (NRF_P0->PIN_CNF[pin] & ~GPIO_PIN_CNF_DRIVE_Msk) |
+                                       (GPIO_PIN_CNF_DRIVE_H0H1 << GPIO_PIN_CNF_DRIVE_Pos);
+            } else {
+                NRF_P1->PIN_CNF[pin - 32] = (NRF_P1->PIN_CNF[pin - 32] & ~GPIO_PIN_CNF_DRIVE_Msk) |
+                                            (GPIO_PIN_CNF_DRIVE_H0H1 << GPIO_PIN_CNF_DRIVE_Pos);
+            }
+#endif
+            // Prime the buzzer so first notification doesn't sound choppy (PWM/tone init)
+            tone(config.device.buzzer_gpio, 2000, 5);
+            noTone(config.device.buzzer_gpio);
+            digitalWrite(config.device.buzzer_gpio, LOW); // Ensure pin is driven low when idle
+        } else if (moduleConfig.external_notification.use_pwm) {
+            // Buzzer disabled (buzzer_gpio=0) - explicitly power down pin to prevent leakage (~110mA)
+#if defined(PIN_BUZZER) && PIN_BUZZER
+            pinMode(PIN_BUZZER, OUTPUT);
+            digitalWrite(PIN_BUZZER, LOW);
+#endif
+#else // !LOWMESH_BUZZER
             pinMode(moduleConfig.external_notification.output_vibra, OUTPUT);
             setExternalState(1, false);
             externalTurnedOn[1] = 0;
@@ -409,9 +486,16 @@ ExternalNotificationModule::ExternalNotificationModule()
                 // in PWM Mode we force the buzzer pin if it is set
                 LOG_INFO("Use Pin %i in PWM mode", config.device.buzzer_gpio);
             }
+#endif // LOWMESH_BUZZER
         }
     } else {
         LOG_INFO("External Notification Module Disabled");
+#ifdef LOWMESH_BUZZER
+#if defined(PIN_BUZZER) && PIN_BUZZER
+        pinMode(PIN_BUZZER, OUTPUT);
+        digitalWrite(PIN_BUZZER, LOW); // Power down to prevent leakage when module disabled
+#endif
+#endif // LOWMESH_BUZZER
         disable();
     }
 }
@@ -459,7 +543,13 @@ ProcessMessage ExternalNotificationModule::handleReceived(const meshtastic_MeshP
                                                     (moduleConfig.external_notification.alert_message_buzzer && !is_muted)));
 
             if (genericShouldAlert || vibraShouldAlert || buzzerShouldAlert) {
+#ifdef LOWMESH_BUZZER
+                // LowMesh: only arm when starting a new nag - re-arming on every packet means it never expires
+                if (!isNagging)
+                    armNagCycle();
+#else // !LOWMESH_BUZZER
                 armNagCycle();
+#endif // LOWMESH_BUZZER
             }
 
             if (genericShouldAlert) {

@@ -3,6 +3,9 @@
 #include "configuration.h"
 #include "mesh/RadioInterface.h"
 #include "mesh/Throttle.h"
+#ifdef LOWMESH_BUZZER
+#include "modules/ExternalNotificationModule.h"
+#endif // LOWMESH_BUZZER
 #include <Arduino.h>
 
 /*
@@ -218,6 +221,11 @@ int32_t StatusLEDModule::runOnce()
 #endif
 
 #ifdef LED_POWER
+#ifdef LOWMESH_BUZZER
+    // Don't fight External Notification when it's blinking the same LED for an active alert
+    if (!(externalNotificationModule && externalNotificationModule->nagging() &&
+          moduleConfig.external_notification.output == LED_POWER)) {
+#endif // LOWMESH_BUZZER
 #ifdef LED_POWER_CRITICAL
     if (LED_POWER != LED_POWER_CRITICAL) {
         if (power_state == critical) {
@@ -233,6 +241,9 @@ int32_t StatusLEDModule::runOnce()
 #else
     digitalWrite(LED_POWER, CHARGE_LED_state);
 #endif
+#ifdef LOWMESH_BUZZER
+    }
+#endif // LOWMESH_BUZZER
 #endif
 
 #ifdef LED_PAIRING
