@@ -15,7 +15,15 @@ pio run -e lowmesh-pocket-solar
 pio run -e lowmesh-pocket-ranger-gpsdebug   # raw NMEA, 5 Hz, GPS status every 2 s
 ```
 
-Output: `.pio/build/<env>/firmware-<env>-*.uf2`
+Output in `.pio/build/<env>/`, named `firmware-<env>-<version>.<commit>`:
+
+| File | Use |
+|---|---|
+| `.uf2` | Drag onto the bootloader USB drive (double-tap reset) |
+| `.zip` | nRF DFU package: BLE OTA from the nRF/Meshtastic apps, or `adafruit-nrfutil dfu serial` over USB |
+| `.hex` | SWD flashing (J-Link, nrfjprog, pyOCD) |
+
+The file name carries the commit hash of `HEAD` at build time, so commit before building a release; old builds stay in the folder.
 
 MeshCore pins a different `framework-arduinoadafruitnrf52`. Build it with `meshcore-lowmesh\lowmesh_build.cmd` (separate PlatformIO core dir), and never build both at once.
 
@@ -50,7 +58,6 @@ Every change to a shared `src/` file is behind a flag that only the `lowmesh_poc
 | Board | LC76G GNSS wiring (VCC 36, RST 34, PPS 25, 3D-fix 24), BUTTON1 on 33, BUTTON3/4 off, blue LED on LED1, WisBlock IO consts, ringtone override off | `variants/nrf52840/lowmesh_pocket/variant.h/.cpp` | own variant | n/a |
 | Board | Battery curve down to 2.9 V | `variant.h` `OCV_ARRAY` | own variant | n/a |
 | Board | Default region US, GPS mode DISABLED | env `USERPREFS_*` flags | own env | n/a |
-| Board | Skip nrfutil DFU zip (crashes on Windows) | `disable_dfu_zip.py` | own env | n/a |
 | Board | Env inherits `${nrf52_base.extra_scripts}`. 2.8.2's `nrf52_lto.py` keeps the framework core and ISR objects out of whole-image LTO; without it the link fails with "offset out of range" in FreeRTOS `port.c`. Keep this in any new LowMesh env. | `lowmesh_pocket/platformio.ini` | own env | n/a |
 | LoRa | Real duty-cycled RX: minSymbols 4, so the 8-symbol wake window is shorter than the 16-symbol preamble and the SX1262 sleeps. 2.8.2 itself uses continuous RX. | `src/mesh/SX126xInterface.cpp` | `LOWMESH_RX_DUTY_MIN_SYMBOLS` | no |
 | BLE | Fast conn params during config, slow (latency 6) after; PPCP; adv 152 ms–1 s; +4 dBm TX | `src/platform/nrf52/NRF52Bluetooth.cpp`, `NRF52BleConnParams.h` | `LOWMESH_BLE_CONN_PARAMS` | no |
