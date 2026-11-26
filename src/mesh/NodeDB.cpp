@@ -796,6 +796,18 @@ void NodeDB::installDefaultConfig(bool preserveKey = false)
     installRoleDefaults(config.device.role);
 #endif
 
+    config.device.buzzer_mode = meshtastic_Config_DeviceConfig_BuzzerMode_ALL_ENABLED;
+#if defined(PIN_BUTTON1)
+    config.device.button_gpio = PIN_BUTTON1;
+#endif
+#if defined(PIN_BUZZER)
+    config.device.buzzer_gpio = PIN_BUZZER;
+#endif
+#if defined(RAK4630) || defined(RAK11310) || defined(RAK3312)
+    // Buzzer disabled by default; user can enable via long-long press or app
+    config.device.buzzer_gpio = 0;
+#endif
+
     initConfigIntervals();
     variantDefaultConfig();
     variantDefaultModuleConfig();
@@ -864,6 +876,12 @@ void NodeDB::installDefaultModuleConfig()
     moduleConfig.external_notification.nag_timeout = 2;
 #elif defined(PIN_BUZZER) || defined(LED_NOTIFICATION) || defined(NEOPIXEL_STATUS_NOTIFICATION_PIN)
     moduleConfig.external_notification.nag_timeout = default_ringtone_nag_secs;
+#endif
+
+#if defined(RAK4630) || defined(RAK11310) || defined(RAK3312)
+    // Buzzer disabled by default: leave pin unset (user can enable in app and set PIN_BUZZER)
+    moduleConfig.external_notification.output_buzzer = 0;
+    moduleConfig.external_notification.alert_message_buzzer = false;
 #endif
 
 #ifdef HAS_I2S

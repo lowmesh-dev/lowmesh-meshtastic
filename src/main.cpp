@@ -733,6 +733,9 @@ void setup()
 
     router = new ReliableRouter();
 
+    // Boot beep: always play once when device turns on (ignores buzzer disabled), then normal settings apply
+    playBootBeep();
+
     // only play start melody when role is not tracker or sensor
     if (config.power.is_power_saving == true &&
         IS_ONE_OF(config.device.role, meshtastic_Config_DeviceConfig_Role_TRACKER,

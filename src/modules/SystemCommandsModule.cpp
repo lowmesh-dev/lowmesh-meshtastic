@@ -1,4 +1,5 @@
 #include "SystemCommandsModule.h"
+#include "buzz/buzz.h"
 #include "input/InputBroker.h"
 #include "meshUtils.h"
 
@@ -114,6 +115,21 @@ int SystemCommandsModule::handleInputEvent(const InputEvent *event)
     // Power control
     case INPUT_BROKER_SHUTDOWN:
         shutdownAtMsec = millis();
+        return true;
+    // Buzzer toggle: enable/disable by setting buzzer_gpio to pin or Unset (0)
+    case INPUT_BROKER_BUZZER_TOGGLE:
+#if defined(PIN_BUZZER)
+        if (config.device.buzzer_gpio) {
+            config.device.buzzer_gpio = 0; // Unset = disable
+            nodeDB->saveToDisk();
+            IF_SCREEN(screen->showSimpleBanner("Buzzer OFF", 3000);)
+        } else {
+            config.device.buzzer_gpio = PIN_BUZZER; // Enable (e.g. 21)
+            nodeDB->saveToDisk();
+            IF_SCREEN(screen->showSimpleBanner("Buzzer ON", 3000);)
+            playBeep(); // Audible feedback and ensure buzzer path is exercised
+        }
+#endif
         return true;
     // factory reset
     case INPUT_BROKER_FACTORY_RST:
