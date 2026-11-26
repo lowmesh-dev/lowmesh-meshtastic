@@ -894,6 +894,11 @@ void setup()
 
     router = new ReliableRouter();
 
+#ifdef LOWMESH_BUZZER
+    // LowMesh: one beep at power-on even when the buzzer is disabled in config
+    playBootBeep();
+#endif
+
 #if HAS_SCREEN
     // fixed screen override?
     // The geometry picks below are skipped on variants that pin the panel size with

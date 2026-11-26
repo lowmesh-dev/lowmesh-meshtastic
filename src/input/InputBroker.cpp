@@ -383,7 +383,11 @@ void InputBroker::Init()
         userConfig.singlePress = INPUT_BROKER_USER_PRESS;
         userConfig.longPress = INPUT_BROKER_SELECT;
         userConfig.longPressTime = 500;
+#ifdef LOWMESH_BUZZER
+        userConfig.longLongPress = INPUT_BROKER_BUZZER_TOGGLE;
+#else // !LOWMESH_BUZZER
         userConfig.longLongPress = INPUT_BROKER_SHUTDOWN;
+#endif // LOWMESH_BUZZER
         UserButtonThread->initButton(userConfig);
     } else
 #endif
@@ -404,12 +408,18 @@ void InputBroker::Init()
         userConfigNoScreen.longLongPressTime = 15 * 1000;
         userConfigNoScreen.longLongPress = INPUT_BROKER_FACTORY_RST;
 #else
+#ifdef LOWMESH_BUZZER
+        userConfigNoScreen.longLongPress = INPUT_BROKER_BUZZER_TOGGLE;
+#else // !LOWMESH_BUZZER
         userConfigNoScreen.longLongPress = INPUT_BROKER_SHUTDOWN;
+#endif // LOWMESH_BUZZER
 #endif
         userConfigNoScreen.singlePress = INPUT_BROKER_USER_PRESS;
         userConfigNoScreen.longPress = INPUT_BROKER_NONE;
         userConfigNoScreen.longPressTime = 500;
+#ifndef LOWMESH_BUZZER
         userConfigNoScreen.longLongPress = INPUT_BROKER_SHUTDOWN;
+#endif // !LOWMESH_BUZZER
         userConfigNoScreen.doublePress = INPUT_BROKER_SEND_PING;
         userConfigNoScreen.triplePress = INPUT_BROKER_GPS_TOGGLE;
         UserButtonThread->initButton(userConfigNoScreen);

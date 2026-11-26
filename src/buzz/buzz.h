@@ -1,5 +1,8 @@
 #pragma once
 
+/** Play a short beep at boot using the hardware buzzer pin, regardless of buzzer being disabled in config. */
+void playBootBeep();
+
 void playBeep();
 void playLongBeep();
 void playStartMelody();

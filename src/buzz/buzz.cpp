@@ -15,10 +15,31 @@
 #include "platform/nrf52/NRF52I2SOutput.h"
 #endif
 
+#ifdef LOWMESH_BUZZER
 #if !defined(ARCH_PORTDUINO)
 extern "C" void delay(uint32_t dwMs);
 #endif
 
+#if defined(PIN_BUZZER) && PIN_BUZZER
+void playBootBeep()
+{
+    // Play once at boot regardless of config; then normal settings take over
+    pinMode(PIN_BUZZER, OUTPUT);
+    tone(PIN_BUZZER, 196, 80); // G3
+    delay(110);
+    noTone(PIN_BUZZER);
+    digitalWrite(PIN_BUZZER, LOW);
+}
+#else
+void playBootBeep() {}
+#endif
+
+#else // !LOWMESH_BUZZER
+#if !defined(ARCH_PORTDUINO)
+extern "C" void delay(uint32_t dwMs);
+#endif
+
+#endif // LOWMESH_BUZZER
 struct ToneDuration {
     int frequency_khz;
     int duration_ms;
@@ -145,10 +166,14 @@ void playTones(const ToneDuration *tone_durations, int size)
 #endif
     return;
 #endif
+#ifdef LOWMESH_BUZZER
+    // When buzzer_gpio is Unset (0), user disabled it via 4s hold - do not play or overwrite
+#else // !LOWMESH_BUZZER
 #if defined(PIN_BUZZER)
     if (!config.device.buzzer_gpio)
         config.device.buzzer_gpio = PIN_BUZZER;
 #endif
+#endif // LOWMESH_BUZZER
     if (config.device.buzzer_gpio) {
         for (int i = 0; i < size; i++) {
             const auto &tone_duration = tone_durations[i];

@@ -1582,6 +1582,12 @@ void NodeDB::installDefaultModuleConfig()
     moduleConfig.external_notification.nag_timeout = default_ringtone_nag_secs;
 #endif
 
+#ifdef LOWMESH_BUZZER
+    // LowMesh: buzzer off by default (variantDefaultModuleConfig() runs before this and would be overwritten)
+    moduleConfig.external_notification.output_buzzer = 0;
+    moduleConfig.external_notification.alert_message_buzzer = false;
+#endif
+
 #ifdef HAS_I2S
     // Don't worry about the other settings for T-Watch, we'll also use the DRV2056 behavior for notifications
     moduleConfig.external_notification.enabled = true;

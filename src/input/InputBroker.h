@@ -27,6 +27,7 @@ enum input_broker_event {
     INPUT_BROKER_ALT_LONG,
     INPUT_BROKER_FACTORY_RST = 0x9a,
     INPUT_BROKER_SHUTDOWN = 0x9b,
+    INPUT_BROKER_BUZZER_TOGGLE = 0x9c,
     INPUT_BROKER_GPS_TOGGLE = 0x9e,
     INPUT_BROKER_PRIVACY_TOGGLE = 0x9f, // GPS and buzzer off together, and back on together
     INPUT_BROKER_SEND_PING = 0xaf,
