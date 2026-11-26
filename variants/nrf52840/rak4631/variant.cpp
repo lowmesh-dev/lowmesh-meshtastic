@@ -36,7 +36,12 @@ void initVariant()
     pinMode(PIN_LED1, OUTPUT);
     ledOff(PIN_LED1);
 
-    // 3V3 Power Rail
-    pinMode(PIN_3V3_EN, OUTPUT);
-    digitalWrite(PIN_3V3_EN, HIGH);
+#ifdef PIN_LED2
+    pinMode(PIN_LED2, OUTPUT);
+    ledOff(PIN_LED2);
+#endif
+
+    // LC76G: deassert reset at boot (active low)
+    pinMode(PIN_GPS_RESET, OUTPUT);
+    digitalWrite(PIN_GPS_RESET, !GPS_RESET_MODE);
 }

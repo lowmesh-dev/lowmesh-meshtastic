@@ -45,10 +45,12 @@ extern "C" {
 
 // LEDs
 #define PIN_LED1 (35)
-#define LED_BLUE (36)
+// GPIO 36 used for GPS_VCC instead of blue LED (see LC76G section below)
+#define LED_BLUE PIN_LED1
+#define LED_CONN PIN_LED1
 
 #define LED_GREEN PIN_LED1
-#define LED_NOTIFICATION LED_BLUE
+#define LED_NOTIFICATION PIN_LED1
 
 #define LED_STATE_ON 1 // State when LED is litted
 
@@ -56,9 +58,12 @@ extern "C" {
  * Buttons
  */
 
-#define PIN_BUTTON1 9 // Pin for button on E-ink button module or IO expansion
+#define PIN_BUTTON1 33 // SW1 on RAK4630 module (P1.01); 10k pullup to VCC, active low
 #define BUTTON_NEED_PULLUP
 #define PIN_BUTTON2 12
+// PIN_BUTTON3/4 conflict with LC76G 3D_FIX (P0.24) and 1PPS (P0.25)
+// #define PIN_BUTTON3 24
+// #define PIN_BUTTON4 25
 
 /*
  * Analog pins
@@ -173,6 +178,12 @@ static const uint8_t SCK = PIN_SPI_SCK;
    SPI_CS    <->  P0.26 (Arduino GPIO number 26)
  */
 
+// WisBlock IO pins (required by RAK sensor libraries, e.g. RAK12035)
+static const uint8_t WB_IO1 = 17; // SLOT_A SLOT_B
+static const uint8_t WB_IO2 = 34; // SLOT_A SLOT_B - P1.02, shared with PIN_GPS_RESET
+static const uint8_t WB_IO3 = 21; // SLOT_C
+#define PIN_3V3_EN WB_IO2
+
 // RAK4630 LoRa module
 
 /* Setup of the SX1262 LoRa module ( https://docs.rakwireless.com/Product-Categories/WisBlock/RAK4631/Datasheet/ )
@@ -224,20 +235,19 @@ SO GPIO 39/TXEN MAY NOT BE DEFINED FOR SUCCESSFUL OPERATION OF THE SX1262 - TG
 // #define INA3221_BAT_CH INA3221_CH2
 // #define INA3221_ENV_CH INA3221_CH1
 
-// enables 3.3V periphery like GPS or IO Module
-// Do not toggle this for GPS power savings
-#define PIN_3V3_EN (34)
-#define WB_IO2 PIN_3V3_EN
-
-// RAK1910 GPS module
-// If using the wisblock GPS module and pluged into Port A on WisBlock base
-// IO1 is hooked to PPS (pin 12 on header) = gpio 17
-// IO2 is hooked to GPS RESET = gpio 34, but it can not be used to this because IO2 is ALSO used to control 3V3_S power (1 is on).
-// Therefore must be 1 to keep peripherals powered
-// Power is on the controllable 3V3_S rail
-// #define PIN_GPS_RESET (34)
-// #define PIN_GPS_EN PIN_3V3_EN
-#define PIN_GPS_PPS (17) // Pulse per second input from the GPS
+// LC76G GPS module (custom wiring)
+// GPS_VCC  -> P1.04 (GPIO 36) - stock blue LED pin; LED_BLUE/LED_CONN remapped to PIN_LED1 above
+// GPS_RST  -> P1.02 (GPIO 34) — CONFLICT: same as RAK12035 WB_IO2 / PIN_3V3_EN (sensor_sleep pulls LOW)
+// 1PPS     -> P0.25 (GPIO 25)
+// 3D_FIX   -> P0.24 (GPIO 24) - hardware indicator, not used by Meshtastic
+#define GPS_L76K
+#define GPS_BAUDRATE 9600
+#define PIN_GPS_EN (36)
+#define GPS_EN_ACTIVE HIGH
+#define PIN_GPS_RESET (34)
+#define GPS_RESET_MODE LOW
+#define PIN_GPS_PPS (25)
+#define PIN_GPS_3DFIX (24) // P0.24 - LC76G 3D fix indicator (high = 3D fix)
 
 #define GPS_RX_PIN PIN_SERIAL1_RX
 #define GPS_TX_PIN PIN_SERIAL1_TX
@@ -251,9 +261,9 @@ SO GPIO 39/TXEN MAY NOT BE DEFINED FOR SUCCESSFUL OPERATION OF THE SX1262 - TG
 #define PIN_BUZZER 21 // IO3 is PWM2
 // NEW: set this via protobuf instead!
 
-// RAK4631 custom ringtone
-#undef USERPREFS_RINGTONE_RTTTL
-#define USERPREFS_RINGTONE_RTTTL "Rak:d=32,o=5,b=200:b7,p,b7,4p,p"
+// RAK4631 custom ringtone override removed - keep the userPrefs.jsonc ringtone default
+// #undef USERPREFS_RINGTONE_RTTTL
+// #define USERPREFS_RINGTONE_RTTTL "Rak:d=32,o=5,b=200:b7,p,b7,4p,p"
 
 // Battery
 // The battery sense is hooked to pin A0 (5)
