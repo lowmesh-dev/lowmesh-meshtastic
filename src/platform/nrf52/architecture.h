@@ -60,7 +60,10 @@
 //
 
 // This string must exactly match the case used in release file names or the android updater won't work
-#ifdef ARDUINO_NRF52840_PCA10056
+#if defined(LOWMESH_HW_VENDOR)
+// LowMesh boards report their own hardware model (PRIVATE_HW), so the official apps never offer stock firmware
+#define HW_VENDOR LOWMESH_HW_VENDOR
+#elif defined(ARDUINO_NRF52840_PCA10056)
 #define HW_VENDOR meshtastic_HardwareModel_NRF52840DK
 #elif defined(ARDUINO_NRF52840_PPR)
 #define HW_VENDOR meshtastic_HardwareModel_PPR
