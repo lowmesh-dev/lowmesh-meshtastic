@@ -128,6 +128,10 @@ class GPS : private concurrency::OSThread
     // Let the GPS hardware save power between updates
     void down();
 
+#ifdef GPS_DEBUG
+    void logGpsDebugStatus();
+#endif
+
   private:
     GPS() : concurrency::OSThread("GPS") {}
 
