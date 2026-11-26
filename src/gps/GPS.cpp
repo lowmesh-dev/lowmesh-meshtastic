@@ -303,6 +303,118 @@ static const char *getGPSPowerStateString(GPSPowerState state)
     }
 }
 
+#if GPS_DEBUG
+static const char *gnssModelName(GnssModel_t model)
+{
+    switch (model) {
+    case GNSS_MODEL_ATGM336H:
+        return "ATGM336H";
+    case GNSS_MODEL_MTK:
+        return "MTK/CAS(L76K/G)";
+    case GNSS_MODEL_UBLOX6:
+        return "UBLOX6";
+    case GNSS_MODEL_UBLOX7:
+        return "UBLOX7";
+    case GNSS_MODEL_UBLOX8:
+        return "UBLOX8";
+    case GNSS_MODEL_UBLOX9:
+        return "UBLOX9";
+    case GNSS_MODEL_UBLOX10:
+        return "UBLOX10";
+    case GNSS_MODEL_UC6580:
+        return "UC6580";
+    case GNSS_MODEL_MTK_L76B:
+        return "MTK/L76B";
+    case GNSS_MODEL_MTK_PA1010D:
+        return "MTK/PA1010D";
+    case GNSS_MODEL_MTK_PA1616S:
+        return "MTK/PA1616S";
+    case GNSS_MODEL_AG3335:
+        return "AG3335";
+    case GNSS_MODEL_AG3352:
+        return "AG3352";
+    case GNSS_MODEL_LS20031:
+        return "LS20031";
+    case GNSS_MODEL_CM121:
+        return "CM121";
+    default:
+        return "UNKNOWN";
+    }
+}
+
+#if defined(GPS_DEBUG_FAST_RATE)
+static void applyGpsDebugRate(GnssModel_t model, HardwareSerial *serial)
+{
+    if (model == GNSS_MODEL_MTK) {
+        // LC76G / L76K CAS protocol: 200ms = 5Hz, enable GSA+GSV+GGA+RMC (0=off, 1=every fix)
+        serial->write("$PCAS02,200*1D\r\n");
+        delay(250);
+        serial->write("$PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0*02\r\n");
+        delay(250);
+        LOG_INFO("GPS debug: 5Hz CAS rate, verbose NMEA (GSA/GSV/GGA/RMC)");
+    } else if (IS_ONE_OF(model, GNSS_MODEL_MTK_L76B, GNSS_MODEL_MTK_PA1010D, GNSS_MODEL_MTK_PA1616S)) {
+        serial->write("$PMTK220,200*2C\r\n");
+        delay(250);
+        LOG_INFO("GPS debug: 5Hz PMTK rate");
+    }
+}
+#endif
+
+#endif // GPS_DEBUG
+
+#if defined(GPS_L76K)
+// Scan common baud rates for NMEA after reset; avoids full probe which can mis-identify LC76G as AG3352.
+static int discoverL76KNmeaBaud(HardwareSerial *serial)
+{
+#if defined(PIN_GPS_RESET) && PIN_GPS_RESET != -1
+    pinMode(PIN_GPS_RESET, OUTPUT);
+    digitalWrite(PIN_GPS_RESET, GPS_RESET_MODE);
+    delay(10);
+    digitalWrite(PIN_GPS_RESET, !GPS_RESET_MODE);
+    delay(300);
+#endif
+
+    static const int baudRates[] = {9600, 115200, 38400, 4800, 57600};
+    for (int baud : baudRates) {
+        serial->end();
+#if defined(ARCH_RP2040)
+        serial->setFIFOSize(256);
+#endif
+        serial->begin(baud);
+        delay(100);
+
+        uint32_t start = millis();
+        char line[120] = {0};
+        int pos = 0;
+        while (millis() - start < 900) {
+            if (!serial->available())
+                continue;
+            int c = serial->read();
+            if (c == '$') {
+                pos = 0;
+                line[pos++] = (char)c;
+                continue;
+            }
+            if (pos > 0 && pos < (int)sizeof(line) - 2) {
+                line[pos++] = (char)c;
+                if (c == '\n') {
+                    line[pos] = '\0';
+                    if (line[1] == 'G' && strchr(line, '*') != nullptr) {
+                        LOG_INFO("GPS_L76K: NMEA at %d baud (%.32s...)", baud, line);
+                        return baud;
+                    }
+                    pos = 0;
+                }
+            }
+        }
+    }
+    LOG_WARN("GPS_L76K: no NMEA found on any baud rate");
+    serial->end();
+    serial->begin(GPS_BAUDRATE);
+    return -1;
+}
+#endif
+
 #ifdef PIN_GPS_SWITCH
 // If we have a hardware switch, define a periodic watcher outside of the GPS runOnce thread, since this can be sleeping
 // indefinitely
@@ -901,6 +1013,21 @@ bool GPS::setup()
 {
     if (!didSerialInit) {
         int msglen = 0;
+#if defined(GPS_L76K)
+        if (gnssModel == GNSS_MODEL_UNKNOWN) {
+            int baud = discoverL76KNmeaBaud(_serial_gps);
+            if (baud > 0) {
+                _serial_gps->end();
+#if defined(ARCH_RP2040)
+                _serial_gps->setFIFOSize(256);
+#endif
+                _serial_gps->begin(baud);
+                clearBuffer();
+                gnssModel = GNSS_MODEL_MTK;
+                LOG_INFO("GPS_L76K: using MTK/CAS driver at %d baud", baud);
+            }
+        }
+#endif
         if (tx_gpio && gnssModel == GNSS_MODEL_UNKNOWN) {
             if (!hasProbeCache && !triedProbeCache) {
                 (void)loadProbeCache();
@@ -948,6 +1075,21 @@ bool GPS::setup()
         }
 
         if (gnssModel == GNSS_MODEL_MTK) {
+#if defined(GPS_L76K)
+            // Enable all GNSS bands + GSV so we can see satellites-in-view in NMEA (RF debug)
+            _serial_gps->write("$PCAS04,7*1E\r\n");
+            delay(500);
+            _serial_gps->write("$PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0*02\r\n");
+            delay(250);
+            clearBuffer();
+            _serial_gps->write("$PCAS06,0*1B\r\n");
+            if (getACK("$GPTXT,01,01,02,SW=", 1500) == GNSS_RESPONSE_OK) {
+                LOG_INFO("GPS_L76K: CAS firmware query OK");
+            } else {
+                LOG_WARN("GPS_L76K: no CAS firmware response");
+            }
+            LOG_INFO("GPS_L76K: multi-GNSS enabled (GPS+GLONASS+GALILEO+BDS), GSV on");
+#else
             /*
              * t-beam-s3-core uses the same L76K GNSS module as t-echo.
              * Unlike t-echo, L76K uses 9600 baud rate for communication by default.
@@ -962,6 +1104,7 @@ bool GPS::setup()
             // Switch to Vehicle Mode, since SoftRF enables Aviation < 2g
             _serial_gps->write("$PCAS11,3*1E\r\n");
             delay(250);
+#endif
         } else if (gnssModel == GNSS_MODEL_MTK_L76B) {
             // Waveshare Pico-GPS hat uses the L76B with 9600 baud
             // Initialize the L76B Chip, use GPS + GLONASS
@@ -1229,6 +1372,9 @@ bool GPS::setup()
             _serial_gps->write("$CFGMSG,0,4,1,1*1F\r\n");
             delay(250);
         }
+#if GPS_DEBUG && defined(GPS_DEBUG_FAST_RATE) && !defined(GPS_L76K)
+        applyGpsDebugRate(gnssModel, _serial_gps);
+#endif
         didSerialInit = true;
     }
 
@@ -1693,6 +1839,14 @@ int32_t GPS::runOnce()
     uint8_t prev_fixQual = fixQual;
 
     if (powerState == GPS_ACTIVE) {
+#if defined(GPS_L76K) && defined(PIN_GPS_RESET) && PIN_GPS_RESET != -1
+        // Keep RESET deasserted (RAK12035 sensor_sleep() can share this pin as WB_IO2)
+        pinMode(PIN_GPS_RESET, OUTPUT);
+        digitalWrite(PIN_GPS_RESET, !GPS_RESET_MODE);
+#endif
+#if GPS_DEBUG
+        logGpsDebugStatus();
+#endif
         // if gps_update_interval is <=10s, GPS never goes off, so we treat that differently
         uint32_t updateInterval = Default::getConfiguredOrDefaultMs(config.position.gps_update_interval);
 
@@ -1852,17 +2006,21 @@ GnssModel_t GPS::probe(int serialSpeed)
 
         // attempt to detect the chip based on boot messages
         std::vector<ChipInfo> passive_detect = {
+#if defined(GPS_L76K)
+            {"L76K", "SW=URANUS", GNSS_MODEL_MTK},
+            {"LC76G", "LC76", GNSS_MODEL_MTK},
+#else
             {"AG3335", "$PAIR021,AG3335", GNSS_MODEL_AG3335},
             {"AG3352", "$PAIR021,AG3352", GNSS_MODEL_AG3352},
             {"RYS3520", "$PAIR021,REYAX_RYS3520_V2", GNSS_MODEL_AG3352},
-            {"UC6580", "UC6580", GNSS_MODEL_UC6580}
-            // as L76K is sort of a last ditch effort, we won't attempt to detect it by startup messages for now.
-            /*{"L76K", "SW=URANUS", GNSS_MODEL_MTK}*/};
+#endif
+            {"UC6580", "UC6580", GNSS_MODEL_UC6580}};
         GnssModel_t detectedDriver = getProbeResponse(500, passive_detect, serialSpeed);
         if (detectedDriver != GNSS_MODEL_UNKNOWN) {
             return detectedDriver;
         }
 #endif
+#if !defined(GPS_L76K)
         // Close all NMEA sentences, valid for L76K, ATGM336H (and likely other AT6558 devices)
         _serial_gps->write("$PCAS03,0,0,0,0,0,0,0,0,0,0,,,0,0*02\r\n");
         delay(20);
@@ -1875,6 +2033,7 @@ GnssModel_t GPS::probe(int serialSpeed)
         _serial_gps->write("$CFGMSG,0,1,0,1*1B\r\n");
         _serial_gps->write("$CFGMSG,0,2,0,1*18\r\n");
         _serial_gps->write("$CFGMSG,0,3,0,1*19\r\n");
+#endif
         currentDelay = 20;
         currentStep = 1;
         return GNSS_MODEL_UNKNOWN;
@@ -1903,6 +2062,10 @@ GnssModel_t GPS::probe(int serialSpeed)
         return GNSS_MODEL_UNKNOWN;
     }
     case 3: {
+#if defined(GPS_L76K)
+        // Quectel L76K/LC76G (CAS) before Airoha: AG3352 probe can false-match on L76 boot text
+        PROBE_SIMPLE("L76K", "$PCAS06,0*1B", "$GPTXT,01,01,02,SW=", GNSS_MODEL_MTK, 500);
+#else
         /* Airoha (Mediatek) AG3335A/M/S, A3352Q, Quectel L89 2.0, SimCom SIM65M */
         sendAirohaWakeCommand(_serial_gps);
         _serial_gps->write("$PAIR062,2,0*3C\r\n"); // GSA OFF to reduce volume
@@ -1914,6 +2077,7 @@ GnssModel_t GPS::probe(int serialSpeed)
         PROBE_FAMILY("Airoha Family", "$PAIR021*39", airoha, 1000);
 #ifdef GPS_STANDBY_IS_RTC_INT
         writePinStandby(false); // the RTC_INT wake pulse left a shared standby pin low
+#endif
 #endif
         currentDelay = 20;
         currentStep = 4;
@@ -2455,11 +2619,44 @@ bool GPS::whileActive()
     }
 #if GPS_DEBUG
     if (debugmsg != "") {
+#if defined(GPS_L76K)
+        if (strchr(debugmsg.c_str(), '$') == nullptr) {
+            LOG_DEBUG("GPS raw (%u bytes, no $): %s", (unsigned)debugmsg.size(), debugmsg.c_str());
+        } else {
+            LOG_DEBUG("%s", debugmsg.c_str());
+        }
+#else
         LOG_DEBUG("%s", debugmsg.c_str());
+#endif
     }
 #endif
     return isValid;
 }
+#if GPS_DEBUG
+void GPS::logGpsDebugStatus()
+{
+    static uint32_t lastLogMs = 0;
+    uint32_t now = millis();
+    if ((now - lastLogMs) < 2000)
+        return;
+    lastLogMs = now;
+
+#ifdef PIN_GPS_3DFIX
+    pinMode(PIN_GPS_3DFIX, INPUT);
+    int fixPin = digitalRead(PIN_GPS_3DFIX);
+#else
+    int fixPin = -1;
+#endif
+
+    uint8_t satsGsv = (reader.satellites.isValid() && reader.satellites.age() < 5000) ? reader.satellites.value() : 0;
+
+    LOG_INFO("GPS status: model=%s state=%s conn=%d nmea=%d lock=%d fixQ=%u sats=%u gsv=%u lat=%d lon=%d hdop=%u "
+             "chkOK=%u chkFail=%u 3DFIXpin=%d validLoc=%d",
+             gnssModelName(gnssModel), getGPSPowerStateString(powerState), hasGPS, reader.passedChecksum() > 0, hasLock(), fixQual,
+             p.sats_in_view, satsGsv, p.latitude_i, p.longitude_i, p.HDOP, reader.passedChecksum(), reader.failedChecksum(),
+             fixPin, hasValidLocation);
+}
+#endif
 void GPS::enable()
 {
     // Clear the old scheduling info (reset the lock-time prediction)

@@ -4,6 +4,7 @@
 
 #include <memory>
 
+#include "GPSLog.h"
 #include "GPSStatus.h"
 #include "GpioLogic.h"
 #include "Observer.h"
@@ -154,6 +155,10 @@ class GPS : private concurrency::OSThread
 
     // Let the GPS hardware save power between updates
     void down();
+
+#if GPS_DEBUG
+    void logGpsDebugStatus();
+#endif
 
   private:
     GPS() : concurrency::OSThread("GPS") {}
