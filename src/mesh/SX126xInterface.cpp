@@ -507,6 +507,15 @@ template <typename T> void SX126xInterface<T>::configHardwareForSend()
 // For power draw measurements, helpful to force radio to stay sleeping
 // #define SLEEP_ONLY
 
+#ifdef LOWMESH_RX_DUTY_MIN_SYMBOLS
+// LowMesh: real duty-cycled RX. A wake window of 2 x LOWMESH_RX_DUTY_MIN_SYMBOLS shorter than the preamble lets the
+// chip sleep between windows (power saving). The chip drops to standby after a frame, so the arm is not continuous
+// and every frame takes the full restart path instead of resumeRunningReceive().
+static constexpr bool rxArmIsContinuous = false;
+#else
+static constexpr bool rxArmIsContinuous = true;
+#endif
+
 template <typename T> void SX126xInterface<T>::startReceive()
 {
 #ifdef SLEEP_ONLY
@@ -539,7 +548,7 @@ template <typename T> void SX126xInterface<T>::startReceive()
     }
 
     RadioLibInterface::startReceive();
-    rxArmedContinuous = true;
+    rxArmedContinuous = rxArmIsContinuous;
 #ifdef ARCH_PORTDUINO
     rxWritePtr = 0;         // RX's base, which RadioLib's RX start always sets to 0
     rxClobberCheck = false; // the standby before it dropped the frame a stage was noted against
@@ -591,11 +600,15 @@ template <typename T> int16_t SX126xInterface<T>::startRxCommand()
     // restart is deaf for several round trips over that bus, and duty-cycle sleep parks BUSY high between windows and
     // stalls the WebUSB link. If a preamble ever outgrows the wake window, restore the duty-cycled arm and a flag
     // saying which one was sent; this assert is here to say so.
+#ifdef LOWMESH_RX_DUTY_MIN_SYMBOLS
+    return lora.startReceiveDutyCycleAuto(preambleLength, LOWMESH_RX_DUTY_MIN_SYMBOLS, MESHTASTIC_RADIOLIB_IRQ_RX_FLAGS);
+#else
     static_assert(preambleLengthDefault <= 2 * rxDutyCycleMinSymbols &&
                       wideLoraPreambleLengthDefault <= 2 * rxDutyCycleMinSymbols,
                   "a preamble longer than the duty cycle's wake window would really sleep, so this arm would no longer "
                   "be the continuous RX rxArmedContinuous claims");
     return lora.startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF, MESHTASTIC_RADIOLIB_IRQ_RX_FLAGS);
+#endif
 }
 
 #ifdef MESHTASTIC_RX_READOUT_TASK
@@ -642,7 +655,7 @@ template <typename T> bool SX126xInterface<T>::adoptReceiveArmedFromIsr()
     if (state != REARM_ARMED)
         return false;
     RadioLibInterface::startReceive();
-    rxArmedContinuous = true;
+    rxArmedContinuous = rxArmIsContinuous;
     enableInterrupt(isrRxLevel0);
     checkRxDoneIrqFlag(); // an RX_DONE that completed before the interrupt was attached
     return true;
