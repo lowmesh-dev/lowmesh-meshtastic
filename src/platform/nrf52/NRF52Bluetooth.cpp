@@ -8,6 +8,9 @@
 #ifdef LOWMESH_POCKET
 #include "lowmesh/LowMeshDevice.h"
 #endif
+#ifdef LOWMESH_BLE_SERVICE_CHANGED
+#include "lowmesh/LowMeshBleGatt.h"
+#endif
 #include "PowerFSM.h"
 #include "SPILock.h"
 #include "configuration.h"
@@ -558,6 +561,10 @@ void NRF52Bluetooth::setup()
     } else {
         Bluefruit.Security.setIOCaps(false, false, false);
         meshBleService.setPermission(SECMODE_OPEN, SECMODE_OPEN);
+#ifdef LOWMESH_BLE_SERVICE_CHANGED
+        // A phone can still bond without a PIN; it then caches the GATT table too
+        Bluefruit.Security.setSecuredCallback(NRF52Bluetooth::onConnectionSecured);
+#endif
     }
     // Set the advertised device name (keep it short!)
     Bluefruit.setName(getDeviceName());
@@ -621,6 +628,9 @@ void NRF52Bluetooth::setup()
     // BLEService and BLECharacteristic classes
     LOG_INFO("Init the Mesh bluetooth service");
     setupMeshService();
+#ifdef LOWMESH_BLE_SERVICE_CHANGED
+    lowmesh::bleGattInit();
+#endif
     // Setup the advertising packet(s)
     LOG_INFO("Set up the advertising payload(s)");
     startAdv();
@@ -678,6 +688,9 @@ void NRF52Bluetooth::onConnectionSecured(uint16_t conn_handle)
     connectionHandle = conn_handle;
     requestFastConnParams(conn_handle);
 #endif // LOWMESH_BLE_CONN_PARAMS
+#ifdef LOWMESH_BLE_SERVICE_CHANGED
+    lowmesh::bleGattOnSecured(conn_handle);
+#endif
 }
 bool NRF52Bluetooth::onPairingPasskey(uint16_t conn_handle, uint8_t const passkey[6], bool match_request)
 {

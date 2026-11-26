@@ -301,7 +301,7 @@ const char *getDeviceName()
     const char *prefix = (strcmp(owner.short_name, name) != 0 && strcmp(owner.short_name, "Meshtastic") != 0)
                              ? owner.short_name
                              : LOWMESH_BLE_NAME_PREFIX;
-    snprintf(name, sizeof(name), "%s_%02x%02x", prefix, dmac[4], dmac[5]);
+    snprintf(name, sizeof(name), "%s_%02X%02X", prefix, dmac[4], dmac[5]); // LowMesh_MT_AB3C
 #else
     if (strcmp(owner.short_name, name) != 0) {
         snprintf(name, sizeof(name), "%s_%02x%02x", owner.short_name, dmac[4], dmac[5]);

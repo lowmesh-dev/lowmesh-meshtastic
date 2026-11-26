@@ -61,7 +61,8 @@ Every change to a shared `src/` file is behind a flag that only the `lowmesh_poc
 | Board | Env inherits `${nrf52_base.extra_scripts}`. 2.8.2's `nrf52_lto.py` keeps the framework core and ISR objects out of whole-image LTO; without it the link fails with "offset out of range" in FreeRTOS `port.c`. Keep this in any new LowMesh env. | `lowmesh_pocket/platformio.ini` | own env | n/a |
 | LoRa | Real duty-cycled RX: minSymbols 4, so the 8-symbol wake window is shorter than the 16-symbol preamble and the SX1262 sleeps. 2.8.2 itself uses continuous RX. | `src/mesh/SX126xInterface.cpp` | `LOWMESH_RX_DUTY_MIN_SYMBOLS` | no |
 | BLE | Fast conn params during config, slow (latency 6) after; PPCP; adv 152 ms–1 s; +4 dBm TX | `src/platform/nrf52/NRF52Bluetooth.cpp`, `NRF52BleConnParams.h` | `LOWMESH_BLE_CONN_PARAMS` | no |
-| BLE | Device name `LowMesh_MT_xxxx` | `src/main.cpp` | `LOWMESH_BLE_NAME_PREFIX` | no |
+| BLE | Device name `LowMesh_MT_XXXX` (last 2 MAC bytes, uppercase hex) | `src/main.cpp` | `LOWMESH_BLE_NAME_PREFIX` | no |
+| BLE | Service Changed indication to each bonded phone once per firmware version, so Android rediscovers the GATT table after an update (state in `/prefs/lowmesh_gatt.bin`). Secured callback also registered in NO_PIN mode | `src/lowmesh/LowMeshBleGatt.*`, 3 hooks in `NRF52Bluetooth.cpp` | `LOWMESH_BLE_SERVICE_CHANGED` | no |
 | Buzzer/button | Boot beep; long-long press toggles buzzer (`INPUT_BROKER_BUZZER_TOGGLE`); buzzer off by default | `buzz.*`, `InputBroker.*`, `SystemCommandsModule.cpp`, `main.cpp`, `NodeDB.cpp` (ext-notif defaults) | `LOWMESH_BUZZER` | no |
 | Buzzer/button | Device defaults: buzzer mode ALL, button on PIN_BUTTON1, buzzer pin unset | `variant.cpp` `variantDefaultConfig()` | own variant | n/a |
 | Buzzer/button | Nag timeout 5 s | env `USERPREFS_RINGTONE_NAG_SECS=5` | own env | n/a |
