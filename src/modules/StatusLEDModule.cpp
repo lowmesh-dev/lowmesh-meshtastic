@@ -2,6 +2,7 @@
 #include "MeshService.h"
 #include "configuration.h"
 #include "mesh/RadioInterface.h"
+#include "modules/ExternalNotificationModule.h"
 #include <Arduino.h>
 
 /*
@@ -216,7 +217,11 @@ int32_t StatusLEDModule::runOnce()
     io.digitalWrite(PCA_LED_ENABLE, CHARGE_LED_state);
 #endif
 #ifdef LED_POWER
-    digitalWrite(LED_POWER, CHARGE_LED_state);
+    // Don't fight External Notification when it's blinking the same LED for an active alert
+    if (!(externalNotificationModule && externalNotificationModule->nagging() &&
+          moduleConfig.external_notification.output == LED_POWER)) {
+        digitalWrite(LED_POWER, CHARGE_LED_state);
+    }
 #endif
 #ifdef LED_PAIRING
     digitalWrite(LED_PAIRING, PAIRING_LED_state);
