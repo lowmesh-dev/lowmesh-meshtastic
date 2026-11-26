@@ -292,11 +292,19 @@ const char *getDeviceName()
     static char name[20];
     snprintf(name, sizeof(name), "%02x%02x", dmac[4], dmac[5]);
     // if the shortname exists and is NOT the new default of ab3c, use it for BLE name.
+#ifdef LOWMESH_BLE_NAME_PREFIX
+    // LowMesh: the legacy "Meshtastic" short name also gets the LowMesh prefix
+    const char *prefix = (strcmp(owner.short_name, name) != 0 && strcmp(owner.short_name, "Meshtastic") != 0)
+                             ? owner.short_name
+                             : LOWMESH_BLE_NAME_PREFIX;
+    snprintf(name, sizeof(name), "%s_%02x%02x", prefix, dmac[4], dmac[5]);
+#else
     if (strcmp(owner.short_name, name) != 0) {
         snprintf(name, sizeof(name), "%s_%02x%02x", owner.short_name, dmac[4], dmac[5]);
     } else {
         snprintf(name, sizeof(name), "Meshtastic_%02x%02x", dmac[4], dmac[5]);
     }
+#endif
     return name;
 }
 
