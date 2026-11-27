@@ -297,8 +297,9 @@ const char *getDeviceName()
     snprintf(name, sizeof(name), "%02x%02x", dmac[4], dmac[5]);
     // if the shortname exists and is NOT the new default of ab3c, use it for BLE name.
 #ifdef LOWMESH_BLE_NAME_PREFIX
-    // LowMesh: the legacy "Meshtastic" short name also gets the LowMesh prefix
-    const char *prefix = (strcmp(owner.short_name, name) != 0 && strcmp(owner.short_name, "Meshtastic") != 0)
+    // LowMesh: the legacy "Meshtastic" short name also gets the LowMesh prefix. Case-insensitive: the default short
+    // name is uppercase with LOWMESH_UPPERCASE_NAMES, lowercase on units named by older firmware
+    const char *prefix = (strcasecmp(owner.short_name, name) != 0 && strcmp(owner.short_name, "Meshtastic") != 0)
                              ? owner.short_name
                              : LOWMESH_BLE_NAME_PREFIX;
     snprintf(name, sizeof(name), "%s_%02X%02X", prefix, dmac[4], dmac[5]); // LowMesh_MT_AB3C

@@ -2342,6 +2342,8 @@ void NodeDB::installDefaultDeviceState()
     pickNewNodeNum(); // based on macaddr now
 #ifdef USERPREFS_CONFIG_OWNER_LONG_NAME
     snprintf(owner.long_name, sizeof(owner.long_name), (const char *)USERPREFS_CONFIG_OWNER_LONG_NAME);
+#elif defined(LOWMESH_UPPERCASE_NAMES)
+    snprintf(owner.long_name, sizeof(owner.long_name), "Meshtastic %04X", getNodeNum() & 0x0ffff);
 #else
     snprintf(owner.long_name, sizeof(owner.long_name), "Meshtastic %04x", getNodeNum() & 0x0ffff);
 #endif
@@ -2350,6 +2352,8 @@ void NodeDB::installDefaultDeviceState()
 
 #ifdef USERPREFS_CONFIG_OWNER_SHORT_NAME
     snprintf(owner.short_name, sizeof(owner.short_name), (const char *)USERPREFS_CONFIG_OWNER_SHORT_NAME);
+#elif defined(LOWMESH_UPPERCASE_NAMES)
+    snprintf(owner.short_name, sizeof(owner.short_name), "%04X", getNodeNum() & 0x0ffff);
 #else
     snprintf(owner.short_name, sizeof(owner.short_name), "%04x", getNodeNum() & 0x0ffff);
 #endif
