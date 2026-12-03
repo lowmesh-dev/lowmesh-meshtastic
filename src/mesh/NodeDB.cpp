@@ -1520,7 +1520,9 @@ void optInDisableTelemetryBroadcast(meshtastic_LocalModuleConfig &mc)
 {
     // Every mesh-broadcast telemetry enable flag (each gates its module's sendTelemetry() to the mesh).
     mc.telemetry.device_telemetry_enabled = false;
+#ifndef LOWMESH_ENV_TELEMETRY_LOCAL // LowMesh: environment data never leaves the node, so it stays on
     mc.telemetry.environment_measurement_enabled = false;
+#endif
     mc.telemetry.air_quality_enabled = false;
     mc.telemetry.power_measurement_enabled = false;
     mc.telemetry.health_measurement_enabled = false;
@@ -1586,6 +1588,10 @@ void NodeDB::installDefaultModuleConfig()
     // LowMesh: buzzer off by default (variantDefaultModuleConfig() runs before this and would be overwritten)
     moduleConfig.external_notification.output_buzzer = 0;
     moduleConfig.external_notification.alert_message_buzzer = false;
+#endif
+#ifdef LOWMESH_ENV_TELEMETRY_LOCAL
+    // LowMesh: read the SHT40 (PRO units) for the app; EnvironmentTelemetry.cpp keeps it off the mesh
+    moduleConfig.telemetry.environment_measurement_enabled = true;
 #endif
 
 #ifdef HAS_I2S

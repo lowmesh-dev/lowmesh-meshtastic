@@ -460,7 +460,11 @@ int32_t EnvironmentTelemetryModule::runOnce()
 
         uint32_t lastTelemetry =
             transmitHistory ? transmitHistory->getLastSentToMeshMillis(TX_HISTORY_KEY_ENVIRONMENT_TELEMETRY) : 0;
-        if (((lastTelemetry == 0) || immediateSendRequested ||
+        if (
+#ifdef LOWMESH_ENV_TELEMETRY_LOCAL
+            false && // LowMesh: environment data goes to the phone only, never to the mesh
+#endif
+            ((lastTelemetry == 0) || immediateSendRequested ||
              !Throttle::isWithinTimespanMs(
                  lastTelemetry, Default::getConfiguredOrDefaultMsScaled(moduleConfig.telemetry.environment_update_interval,
                                                                         default_telemetry_broadcast_interval_secs, numOnlineNodes,
