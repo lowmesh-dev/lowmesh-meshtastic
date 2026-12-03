@@ -48,7 +48,7 @@ uint8_t capabilityFlags()
 
 size_t encodeInfo(uint8_t *buf, size_t len)
 {
-    const char *strings[] = {companyName, deviceName(), LOWMESH_HW_REV, optstr(APP_VERSION)};
+    const char *strings[] = {companyName, deviceName(), LOWMESH_HW_REV, optstr(APP_VERSION), LOWMESH_VERSION};
     size_t need = 6;
     for (const char *s : strings)
         need += strlen(s) + 1;
@@ -94,7 +94,8 @@ void detectHardware(const ScanI2C &scanner)
     // The SHT40 sits at 0x44; the scanner reports any SHT at 0x44/0x45 (or SHTC3) as SHTXX
     const ScanI2C::FoundDevice sht = scanner.find(ScanI2C::DeviceType::SHTXX);
     pro = sht.type == ScanI2C::DeviceType::SHTXX && sht.address.address == SHTXX_ADDR;
-    LOG_INFO("LowMesh %s %s (SHT40 %s)", deviceName(), pro ? "PRO" : "standard", pro ? "found" : "not found");
+    LOG_INFO("LowMesh %s %s (SHT40 %s), LowMesh %s on Meshtastic %s", deviceName(), pro ? "PRO" : "standard",
+             pro ? "found" : "not found", LOWMESH_VERSION, optstr(APP_VERSION));
 }
 #endif
 

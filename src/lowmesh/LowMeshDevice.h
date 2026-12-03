@@ -39,6 +39,11 @@ constexpr const char *companyName = "LowMesh";
 #define LOWMESH_HW_REV "1.0" // PCB revision
 #endif
 
+// LowMesh release number, separate from the Meshtastic version it is built on (APP_VERSION)
+#ifndef LOWMESH_VERSION
+#define LOWMESH_VERSION "0.0.0"
+#endif
+
 // App-protocol port for the LowMesh info request/response (Meshtastic private range 256-511; 256 is voice)
 #ifndef LOWMESH_INFO_PORT
 #define LOWMESH_INFO_PORT 258
@@ -67,7 +72,7 @@ uint8_t capabilityFlags();
  * Info packet payload, format v1:
  *   [0..1] 'L' 'M'   [2] format version (1)   [3] device type (lowmesh::Device)
  *   [4] capability flags (bit0 PRO, bit1 GNSS, bit2 SHT40)   [5] reserved (0)
- *   [6..]  NUL-terminated strings: company, model, hardware rev, firmware version
+ *   [6..]  NUL-terminated strings: company, model, hardware rev, Meshtastic version, LowMesh version
  * Returns bytes written, 0 if buf is too small.
  */
 size_t encodeInfo(uint8_t *buf, size_t len);

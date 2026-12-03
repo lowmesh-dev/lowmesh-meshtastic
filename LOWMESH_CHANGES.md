@@ -62,7 +62,8 @@ Every change to a shared `src/` file is behind a flag that only the `lowmesh_poc
 | LoRa | Real duty-cycled RX: minSymbols 4, so the 8-symbol wake window is shorter than the 16-symbol preamble and the SX1262 sleeps. 2.8.2 itself uses continuous RX. | `src/mesh/SX126xInterface.cpp` | `LOWMESH_RX_DUTY_MIN_SYMBOLS` | no |
 | BLE | Fast conn params during config, slow (latency 6) after; PPCP; adv 152 ms–1 s; +4 dBm TX | `src/platform/nrf52/NRF52Bluetooth.cpp`, `NRF52BleConnParams.h` | `LOWMESH_BLE_CONN_PARAMS` | no |
 | BLE | Device name `LowMesh_MT_XXXX` (last 2 MAC bytes, uppercase hex) | `src/main.cpp` | `LOWMESH_BLE_NAME_PREFIX` | no |
-| Names | Default node names in uppercase hex: long `Meshtastic AB3C`, short `AB3C` (set on first boot / factory reset only). BLE name check for the default short name ignores case | `src/mesh/NodeDB.cpp`, `src/main.cpp` | `LOWMESH_UPPERCASE_NAMES` | no |
+| Names | Default node names in uppercase hex: long `LowMesh AB3C`, short `AB3C` (set on first boot / factory reset only). BLE name check for the default short name ignores case | `src/mesh/NodeDB.cpp`, `src/main.cpp` | `LOWMESH_UPPERCASE_NAMES`, `LOWMESH_LONG_NAME_PREFIX` | no |
+| Version | LowMesh release number `LOWMESH_VERSION` (set in the Pocket env, now `1.0.0`) next to the Meshtastic version: info packet, BLE DIS Software Rev, boot log | `src/lowmesh/LowMeshDevice.*`, `NRF52Bluetooth.cpp` | `LOWMESH_VERSION` | no |
 | BLE | Service Changed indication to each bonded phone once per firmware version, so Android rediscovers the GATT table after an update (state in `/prefs/lowmesh_gatt.bin`). Secured callback also registered in NO_PIN mode | `src/lowmesh/LowMeshBleGatt.*`, 3 hooks in `NRF52Bluetooth.cpp` | `LOWMESH_BLE_SERVICE_CHANGED` | no |
 | Buzzer/button | Boot beep; long-long press toggles buzzer (`INPUT_BROKER_BUZZER_TOGGLE`); buzzer off by default | `buzz.*`, `InputBroker.*`, `SystemCommandsModule.cpp`, `main.cpp`, `NodeDB.cpp` (ext-notif defaults) | `LOWMESH_BUZZER` | no |
 | Buzzer/button | Device defaults: buzzer mode ALL, button on PIN_BUTTON1, buzzer pin unset | `variant.cpp` `variantDefaultConfig()` | own variant | n/a |
@@ -86,7 +87,7 @@ Every change to a shared `src/` file is behind a flag that only the `lowmesh_poc
 | App protocol handshake | `metadata.hw_model` = 255 (PRIVATE_HW), `my_info.pio_env` = `lowmesh-pocket-<device>` |
 | App protocol, port 258 | Send a MeshPacket to your own node number, `decoded.portnum` = 258, `want_response` = true, payload `{0x01}` (or empty). The reply comes back on port 258. Same over BLE, USB serial and TCP. |
 | BLE scan (advertising) | Manufacturer data (AD type 0xFF), 7 bytes: company id `0xFFFF` (LE) `FF FF`, `'L' 'M'`, format version, device type, flags |
-| BLE Device Information Service | Manufacturer `LowMesh`, Model `Pocket-Ranger PRO` / `Pocket-Ranger`, Hardware Rev `LOWMESH_HW_REV`, Firmware Rev = firmware version |
+| BLE Device Information Service | Manufacturer `LowMesh`, Model `Pocket-Ranger PRO` / `Pocket-Ranger`, Hardware Rev `LOWMESH_HW_REV`, Firmware Rev = Meshtastic version, Software Rev = LowMesh version |
 | USB descriptor | Manufacturer `LowMesh`, Product `LowMesh Pocket-<device>` |
 
 Info reply payload, format v1:
@@ -98,9 +99,9 @@ Info reply payload, format v1:
 | 3 | 1 | device type: 1 Pocket-Scout, 2 Pocket-Ranger, 3 Pocket-Solar |
 | 4 | 1 | flags: bit0 PRO, bit1 GNSS, bit2 SHT40 |
 | 5 | 1 | reserved (0) |
-| 6 | … | NUL-terminated strings: company, model, hardware rev, firmware version |
+| 6 | … | NUL-terminated strings: company, model, hardware rev, Meshtastic version, LowMesh version |
 
-Example (Pocket-Ranger PRO): `4C 4D 01 02 07 00` `LowMesh\0` `Pocket-Ranger\0` `1.0\0` `2.8.2.<hash>\0`.
+Example (Pocket-Ranger PRO): `4C 4D 01 02 07 00` `LowMesh\0` `Pocket-Ranger\0` `1.0\0` `2.8.2.<hash>\0` `1.0.0\0`.
 
 Dropped in the 2.8.2 port:
 - **SHT4x readSerial fallback.** 2.8.2 replaced `SHT4XSensor` with the generic `SHTXXSensor`, which doesn't call `readSerial()`. Verify on hardware that the SHT40 is detected.
@@ -110,4 +111,4 @@ Dropped in the 2.8.2 port:
 
 - Custom app commands (voice enable, …) on the LowMesh module.
 - BaseCamp-PoE variant.
-- A Bluetooth SIG company id to replace `0xFFFF`; a LowMesh URL in `boards/lowmesh_pocket.json`.
+- A Bluetooth SIG company id to replace `0xFFFF`; own USB VID/PID (`boards/lowmesh_pocket.json` still uses `0x239A`).

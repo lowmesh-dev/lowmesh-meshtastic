@@ -614,6 +614,7 @@ void NRF52Bluetooth::setup()
     bledis.setManufacturer(lowmesh::companyName);
     bledis.setModel(lowmesh::modelString());
     bledis.setHardwareRev(LOWMESH_HW_REV);
+    bledis.setSoftwareRev(LOWMESH_VERSION);
 #else
     bledis.setModel(optstr(HW_VERSION));
 #endif
