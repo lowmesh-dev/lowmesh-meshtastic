@@ -88,6 +88,20 @@ uint32_t GPSUpdateScheduling::msUntilNextSearch()
     // Target interval (seconds), between GPS updates
     uint32_t updateInterval = Default::getConfiguredOrDefaultMs(config.position.gps_update_interval, default_gps_update_interval);
 
+#ifdef LOWMESH_GPS_LC76G
+    // LC76G (same as the MeshCore build): after 10 failed searches at the normal interval, double the wait
+    // each time (2x, 4x, 8x...) up to 30 minutes. Any fix resets consecutiveFailures.
+    constexpr uint32_t backoffFreeFailures = 10;
+    constexpr uint32_t backoffCapMs = 30UL * 60UL * 1000UL;
+    if (consecutiveFailures > backoffFreeFailures) {
+        uint32_t shift = consecutiveFailures - backoffFreeFailures;
+        uint64_t backoffMs = (uint64_t)updateInterval << (shift > 16 ? 16 : shift);
+        if (backoffMs > backoffCapMs)
+            backoffMs = backoffCapMs;
+        if (backoffMs > updateInterval)
+            updateInterval = (uint32_t)backoffMs;
+    }
+#else
     // After a failed search, back off: indoors / no-sky environments will keep failing,
     // so wake at most once per broadcast interval rather than once per gps_update_interval.
     // Capped at 1 hour so a user-configured very-long broadcast interval still retries
@@ -101,6 +115,7 @@ uint32_t GPSUpdateScheduling::msUntilNextSearch()
         if (updateInterval < failureSleepMs)
             updateInterval = failureSleepMs;
     }
+#endif
 
     // Check how long until we should start searching, to hopefully hit our target interval
     uint32_t dueAtMs = searchEndedMs + updateInterval;
@@ -139,6 +154,12 @@ bool GPSUpdateScheduling::searchedTooLong()
     constexpr uint32_t maxSearchClampMs = 15UL * oneMinuteMs;   // Hard cap: 15 minutes is always too long
     constexpr uint32_t postFailureSearchMs = 5UL * oneMinuteMs; // Tighter dwell once we know the environment is hostile
     uint32_t elapsed = elapsedSearchMs();
+
+#ifdef LOWMESH_GPS_LC76G
+    // LC76G: give up after 5 minutes, then sleep until the next interval
+    if (elapsed > 5UL * oneMinuteMs)
+        return true;
+#endif
 
     // Anything over 15 minutes is too long, regardless of the broadcast interval.
     if (elapsed > maxSearchClampMs)

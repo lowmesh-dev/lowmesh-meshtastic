@@ -46,9 +46,16 @@
 #if defined(HAS_AIROHA_SOFT_RTC) || (defined(GPS_SLEEP_INT) && defined(PIN_GPS_EN))
 #define HAS_AIROHA_SLEEP 1
 #endif
+#if defined(LOWMESH_GPS_LC76G) && !defined(HAS_AIROHA_RESET_WAKE)
+#error "LOWMESH_GPS_LC76G needs GPS_AIROHA_RESET_WAKE, GPS_SLEEP_INT, PIN_GPS_RESET and PIN_GPS_EN"
+#endif
 
 static constexpr uint32_t GPS_UPDATE_ALWAYS_ON_THRESHOLD_MS = 10 * 1000UL;
+#ifdef LOWMESH_GPS_LC76G
+static constexpr uint32_t GPS_FIX_HOLD_MAX_MS = 0; // LC76G: back to sleep on the first valid fix
+#else
 static constexpr uint32_t GPS_FIX_HOLD_MAX_MS = 20000;
+#endif
 
 typedef enum {
     GNSS_MODEL_ATGM336H,
@@ -243,6 +250,12 @@ class GPS : private concurrency::OSThread
     GPSPowerState powerState = GPS_OFF; // GPS_ACTIVE if we want a location right now
 #ifdef HAS_AIROHA_SLEEP
     uint8_t airohaSleepMisses = 0; // consecutive sleep commands that went unacked
+#endif
+#ifdef LOWMESH_GPS_LC76G
+    enum class Lc76gWake : uint8_t { None, Settling, Resetting };
+    Lc76gWake lc76gWake = Lc76gWake::None;
+    uint32_t lc76gWakeStart = 0;
+    void lc76gWakeStep();
 #endif
 
     uint8_t numSatellites = 0;

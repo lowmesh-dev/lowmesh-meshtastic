@@ -111,6 +111,11 @@ constexpr uint32_t AIROHA_PROBE_SETTLE_MS = 20;
 #ifdef HAS_AIROHA_SOFT_RTC
 constexpr uint32_t AIROHA_SLEEP_ACK_MS = 40;
 constexpr uint32_t AIROHA_SLEEP_BUDGET_MS = 400;
+#elif defined(LOWMESH_GPS_LC76G)
+// LC76G: one $PAIR650, up to 1.5 s for its ack (the timing MeshCore uses on this board)
+constexpr uint32_t AIROHA_SLEEP_ACK_MS = 1500;
+constexpr uint32_t AIROHA_SLEEP_QUIET_MS = 1100;
+constexpr uint8_t AIROHA_SLEEP_ATTEMPTS = 1;
 #else
 // $PAIR003 first answers ",1" (processing); the final ",0" can take longer than 40 ms.
 constexpr uint32_t AIROHA_SLEEP_ACK_MS = 100;
@@ -126,12 +131,20 @@ constexpr uint8_t AIROHA_SLEEP_MAX_MISSES = 3;
 constexpr uint32_t AIROHA_POWER_SETTLE_MS = 50;
 constexpr uint32_t AIROHA_RTC_INT_PULSE_MS = 3;
 constexpr uint32_t AIROHA_WAKE_SETTLE_MS = 50;
+#elif defined(HAS_AIROHA_SLEEP) && defined(LOWMESH_GPS_LC76G)
+constexpr uint32_t AIROHA_IDLE_INT_LEAD_MS = 0; // no idle_int line on this board
+// LC76G: 100 ms after the ack to finish saving to backup RAM before VCC goes
+constexpr uint32_t AIROHA_SLEEP_SETTLE_MS = 100;
 #elif defined(HAS_AIROHA_SLEEP)
 constexpr uint32_t AIROHA_IDLE_INT_LEAD_MS = 50;
 // The ack can precede the transition itself, so give the receiver time before its core supply goes.
 constexpr uint32_t AIROHA_SLEEP_SETTLE_MS = 50;
 #endif
-#ifdef HAS_AIROHA_RESET_WAKE
+#if defined(HAS_AIROHA_RESET_WAKE) && defined(LOWMESH_GPS_LC76G)
+// LC76G: VCC settles 1 s, then RESET_N low 100 ms
+constexpr uint32_t AIROHA_POWER_SETTLE_MS = 1000;
+constexpr uint32_t AIROHA_RESET_PULSE_MS = 100;
+#elif defined(HAS_AIROHA_RESET_WAKE)
 constexpr uint32_t AIROHA_POWER_SETTLE_MS = 50;
 constexpr uint32_t AIROHA_RESET_PULSE_MS = 10;
 #endif
@@ -356,23 +369,24 @@ static void applyGpsDebugRate(GnssModel_t model, HardwareSerial *serial)
         serial->write("$PMTK220,200*2C\r\n");
         delay(250);
         LOG_INFO("GPS debug: 5Hz PMTK rate");
+    } else if (IS_ONE_OF(model, GNSS_MODEL_AG3335, GNSS_MODEL_AG3352)) {
+        serial->write("$PAIR050,200*21\r\n"); // 5 Hz fix rate
+        serial->write("$PAIR062,2,1*3D\r\n"); // GSA on
+        serial->write("$PAIR062,3,1*3C\r\n"); // GSV on
+        delay(250);
+        LOG_INFO("GPS debug: 5Hz PAIR rate, GSA/GSV on");
     }
 }
 #endif
 
 #endif // GPS_DEBUG
 
-#if defined(GPS_L76K)
-// Scan common baud rates for NMEA after reset; avoids full probe which can mis-identify LC76G as AG3352.
-static int discoverL76KNmeaBaud(HardwareSerial *serial)
+#if defined(LOWMESH_GPS_LC76G)
+// LC76G: bring it out of backup mode (it may have been parked there before a reboot), then find the NMEA baud
+static int discoverLc76gNmeaBaud(HardwareSerial *serial)
 {
-#if defined(PIN_GPS_RESET) && PIN_GPS_RESET != -1
-    pinMode(PIN_GPS_RESET, OUTPUT);
-    digitalWrite(PIN_GPS_RESET, GPS_RESET_MODE);
-    delay(10);
-    digitalWrite(PIN_GPS_RESET, !GPS_RESET_MODE);
+    airohaPulseReset();
     delay(300);
-#endif
 
     static const int baudRates[] = {9600, 115200, 38400, 4800, 57600};
     for (int baud : baudRates) {
@@ -400,7 +414,7 @@ static int discoverL76KNmeaBaud(HardwareSerial *serial)
                 if (c == '\n') {
                     line[pos] = '\0';
                     if (line[1] == 'G' && strchr(line, '*') != nullptr) {
-                        LOG_INFO("GPS_L76K: NMEA at %d baud (%.32s...)", baud, line);
+                        LOG_INFO("LC76G: NMEA at %d baud (%.32s...)", baud, line);
                         return baud;
                     }
                     pos = 0;
@@ -408,7 +422,7 @@ static int discoverL76KNmeaBaud(HardwareSerial *serial)
             }
         }
     }
-    LOG_WARN("GPS_L76K: no NMEA found on any baud rate");
+    LOG_WARN("LC76G: no NMEA found on any baud rate");
     serial->end();
     serial->begin(GPS_BAUDRATE);
     return -1;
@@ -1013,19 +1027,17 @@ bool GPS::setup()
 {
     if (!didSerialInit) {
         int msglen = 0;
-#if defined(GPS_L76K)
+#if defined(LOWMESH_GPS_LC76G)
+        // The board has an LC76G (Airoha AG3352): no probe, so it can't be taken for another chip
         if (gnssModel == GNSS_MODEL_UNKNOWN) {
-            int baud = discoverL76KNmeaBaud(_serial_gps);
-            if (baud > 0) {
-                _serial_gps->end();
-#if defined(ARCH_RP2040)
-                _serial_gps->setFIFOSize(256);
-#endif
-                _serial_gps->begin(baud);
-                clearBuffer();
-                gnssModel = GNSS_MODEL_MTK;
-                LOG_INFO("GPS_L76K: using MTK/CAS driver at %d baud", baud);
-            }
+            int baud = discoverLc76gNmeaBaud(_serial_gps);
+            if (baud <= 0)
+                return true; // runOnce() reports it not present this boot
+            _serial_gps->end();
+            _serial_gps->begin(baud);
+            clearBuffer();
+            gnssModel = GNSS_MODEL_AG3352;
+            LOG_INFO("LC76G: Airoha AG3352 driver at %d baud", baud);
         }
 #endif
         if (tx_gpio && gnssModel == GNSS_MODEL_UNKNOWN) {
@@ -1075,21 +1087,6 @@ bool GPS::setup()
         }
 
         if (gnssModel == GNSS_MODEL_MTK) {
-#if defined(GPS_L76K)
-            // Enable all GNSS bands + GSV so we can see satellites-in-view in NMEA (RF debug)
-            _serial_gps->write("$PCAS04,7*1E\r\n");
-            delay(500);
-            _serial_gps->write("$PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0*02\r\n");
-            delay(250);
-            clearBuffer();
-            _serial_gps->write("$PCAS06,0*1B\r\n");
-            if (getACK("$GPTXT,01,01,02,SW=", 1500) == GNSS_RESPONSE_OK) {
-                LOG_INFO("GPS_L76K: CAS firmware query OK");
-            } else {
-                LOG_WARN("GPS_L76K: no CAS firmware response");
-            }
-            LOG_INFO("GPS_L76K: multi-GNSS enabled (GPS+GLONASS+GALILEO+BDS), GSV on");
-#else
             /*
              * t-beam-s3-core uses the same L76K GNSS module as t-echo.
              * Unlike t-echo, L76K uses 9600 baud rate for communication by default.
@@ -1104,7 +1101,6 @@ bool GPS::setup()
             // Switch to Vehicle Mode, since SoftRF enables Aviation < 2g
             _serial_gps->write("$PCAS11,3*1E\r\n");
             delay(250);
-#endif
         } else if (gnssModel == GNSS_MODEL_MTK_L76B) {
             // Waveshare Pico-GPS hat uses the L76B with 9600 baud
             // Initialize the L76B Chip, use GPS + GLONASS
@@ -1372,7 +1368,7 @@ bool GPS::setup()
             _serial_gps->write("$CFGMSG,0,4,1,1*1F\r\n");
             delay(250);
         }
-#if GPS_DEBUG && defined(GPS_DEBUG_FAST_RATE) && !defined(GPS_L76K)
+#if GPS_DEBUG && defined(GPS_DEBUG_FAST_RATE)
         applyGpsDebugRate(gnssModel, _serial_gps);
 #endif
         didSerialInit = true;
@@ -1396,6 +1392,14 @@ void GPS::setPowerState(GPSPowerState newState, uint32_t sleepTime)
     GPSPowerState oldState = powerState;
     powerState = newState;
     LOG_INFO("GPS power state %s -> %s", getGPSPowerStateString(oldState), getGPSPowerStateString(newState));
+#ifdef LOWMESH_GPS_LC76G
+    if (newState != GPS_ACTIVE && newState != GPS_IDLE && lc76gWake != Lc76gWake::None) {
+        // Still coming out of backup mode: nothing to tell it, just release RESET and cut power
+        lc76gWake = Lc76gWake::None;
+        digitalWrite(PIN_GPS_RESET, !GPS_RESET_MODE);
+        oldState = GPS_HARDSLEEP;
+    }
+#endif
 
     switch (newState) {
     case GPS_ACTIVE:
@@ -1422,7 +1426,13 @@ void GPS::setPowerState(GPSPowerState newState, uint32_t sleepTime)
         if (IS_ONE_OF(gnssModel, GNSS_MODEL_AG3335, GNSS_MODEL_AG3352))
             airohaPulseRtcInt(); // Airoha: leave software-RTC sleep, now that VCC is back
 #endif
-#ifdef HAS_AIROHA_RESET_WAKE
+#if defined(HAS_AIROHA_RESET_WAKE) && defined(LOWMESH_GPS_LC76G)
+        if (IS_ONE_OF(gnssModel, GNSS_MODEL_AG3335, GNSS_MODEL_AG3352)) {
+            // Leave backup mode without blocking: runOnce() lets VCC settle, then pulses RESET_N
+            lc76gWake = Lc76gWake::Settling;
+            lc76gWakeStart = Time::getMillis();
+        }
+#elif defined(HAS_AIROHA_RESET_WAKE)
         if (IS_ONE_OF(gnssModel, GNSS_MODEL_AG3335, GNSS_MODEL_AG3352))
             airohaPulseReset(); // Airoha: leave backup mode, now that the core is powered
 #endif
@@ -1763,6 +1773,35 @@ bool shouldArmFixHold(bool hasValidLocation, uint8_t prevFixQual, uint32_t fixHo
     return !hasValidLocation || prevFixQual == 0 || !fixHoldInForce(fixHoldEnds, threadIntervalMs);
 }
 
+#ifdef LOWMESH_GPS_LC76G
+// Backup-mode wake started by setPowerState(): VCC settles, RESET_N low, then released and held deasserted
+void GPS::lc76gWakeStep()
+{
+    switch (lc76gWake) {
+    case Lc76gWake::Settling:
+        if (Throttle::isWithinTimespanMs(lc76gWakeStart, AIROHA_POWER_SETTLE_MS))
+            return;
+        pinMode(PIN_GPS_RESET, OUTPUT);
+        digitalWrite(PIN_GPS_RESET, GPS_RESET_MODE);
+        lc76gWake = Lc76gWake::Resetting;
+        lc76gWakeStart = Time::getMillis();
+        return;
+    case Lc76gWake::Resetting:
+        if (Throttle::isWithinTimespanMs(lc76gWakeStart, AIROHA_RESET_PULSE_MS))
+            return;
+        lc76gWake = Lc76gWake::None;
+        clearBuffer();
+        LOG_DEBUG_GPS("LC76G: out of backup mode");
+        break;
+    case Lc76gWake::None:
+        break;
+    }
+    // Keep RESET deasserted (RAK12035 sensor_sleep() can share this pin as WB_IO2)
+    pinMode(PIN_GPS_RESET, OUTPUT);
+    digitalWrite(PIN_GPS_RESET, !GPS_RESET_MODE);
+}
+#endif
+
 int32_t GPS::runOnce()
 {
 #if defined(SENSECAP_INDICATOR)
@@ -1839,10 +1878,8 @@ int32_t GPS::runOnce()
     uint8_t prev_fixQual = fixQual;
 
     if (powerState == GPS_ACTIVE) {
-#if defined(GPS_L76K) && defined(PIN_GPS_RESET) && PIN_GPS_RESET != -1
-        // Keep RESET deasserted (RAK12035 sensor_sleep() can share this pin as WB_IO2)
-        pinMode(PIN_GPS_RESET, OUTPUT);
-        digitalWrite(PIN_GPS_RESET, !GPS_RESET_MODE);
+#ifdef LOWMESH_GPS_LC76G
+        lc76gWakeStep();
 #endif
 #if GPS_DEBUG
         logGpsDebugStatus();
@@ -2006,21 +2043,17 @@ GnssModel_t GPS::probe(int serialSpeed)
 
         // attempt to detect the chip based on boot messages
         std::vector<ChipInfo> passive_detect = {
-#if defined(GPS_L76K)
-            {"L76K", "SW=URANUS", GNSS_MODEL_MTK},
-            {"LC76G", "LC76", GNSS_MODEL_MTK},
-#else
             {"AG3335", "$PAIR021,AG3335", GNSS_MODEL_AG3335},
             {"AG3352", "$PAIR021,AG3352", GNSS_MODEL_AG3352},
             {"RYS3520", "$PAIR021,REYAX_RYS3520_V2", GNSS_MODEL_AG3352},
-#endif
-            {"UC6580", "UC6580", GNSS_MODEL_UC6580}};
+            {"UC6580", "UC6580", GNSS_MODEL_UC6580}
+            // as L76K is sort of a last ditch effort, we won't attempt to detect it by startup messages for now.
+            /*{"L76K", "SW=URANUS", GNSS_MODEL_MTK}*/};
         GnssModel_t detectedDriver = getProbeResponse(500, passive_detect, serialSpeed);
         if (detectedDriver != GNSS_MODEL_UNKNOWN) {
             return detectedDriver;
         }
 #endif
-#if !defined(GPS_L76K)
         // Close all NMEA sentences, valid for L76K, ATGM336H (and likely other AT6558 devices)
         _serial_gps->write("$PCAS03,0,0,0,0,0,0,0,0,0,0,,,0,0*02\r\n");
         delay(20);
@@ -2033,7 +2066,6 @@ GnssModel_t GPS::probe(int serialSpeed)
         _serial_gps->write("$CFGMSG,0,1,0,1*1B\r\n");
         _serial_gps->write("$CFGMSG,0,2,0,1*18\r\n");
         _serial_gps->write("$CFGMSG,0,3,0,1*19\r\n");
-#endif
         currentDelay = 20;
         currentStep = 1;
         return GNSS_MODEL_UNKNOWN;
@@ -2062,10 +2094,6 @@ GnssModel_t GPS::probe(int serialSpeed)
         return GNSS_MODEL_UNKNOWN;
     }
     case 3: {
-#if defined(GPS_L76K)
-        // Quectel L76K/LC76G (CAS) before Airoha: AG3352 probe can false-match on L76 boot text
-        PROBE_SIMPLE("L76K", "$PCAS06,0*1B", "$GPTXT,01,01,02,SW=", GNSS_MODEL_MTK, 500);
-#else
         /* Airoha (Mediatek) AG3335A/M/S, A3352Q, Quectel L89 2.0, SimCom SIM65M */
         sendAirohaWakeCommand(_serial_gps);
         _serial_gps->write("$PAIR062,2,0*3C\r\n"); // GSA OFF to reduce volume
@@ -2077,7 +2105,6 @@ GnssModel_t GPS::probe(int serialSpeed)
         PROBE_FAMILY("Airoha Family", "$PAIR021*39", airoha, 1000);
 #ifdef GPS_STANDBY_IS_RTC_INT
         writePinStandby(false); // the RTC_INT wake pulse left a shared standby pin low
-#endif
 #endif
         currentDelay = 20;
         currentStep = 4;
@@ -2619,15 +2646,7 @@ bool GPS::whileActive()
     }
 #if GPS_DEBUG
     if (debugmsg != "") {
-#if defined(GPS_L76K)
-        if (strchr(debugmsg.c_str(), '$') == nullptr) {
-            LOG_DEBUG("GPS raw (%u bytes, no $): %s", (unsigned)debugmsg.size(), debugmsg.c_str());
-        } else {
-            LOG_DEBUG("%s", debugmsg.c_str());
-        }
-#else
         LOG_DEBUG("%s", debugmsg.c_str());
-#endif
     }
 #endif
     return isValid;

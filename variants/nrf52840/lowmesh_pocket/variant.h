@@ -242,7 +242,11 @@ SO GPIO 39/TXEN MAY NOT BE DEFINED FOR SUCCESSFUL OPERATION OF THE SX1262 - TG
 // GPS_RST  -> P1.02 (GPIO 34) — CONFLICT: same as RAK12035 WB_IO2 / PIN_3V3_EN (sensor_sleep pulls LOW)
 // 1PPS     -> P0.25 (GPIO 25)
 // 3D_FIX   -> P0.24 (GPIO 24) - hardware indicator, not used by Meshtastic
-#define GPS_L76K
+// Airoha AG3352 inside. Between fixes: $PAIR650 (backup mode, V_BCKP on the battery), then VCC off;
+// wake: VCC on, 1 s settle, RESET low 100 ms. See LOWMESH_GPS_LC76G in src/gps/GPS.cpp.
+#define LOWMESH_GPS_LC76G
+#define GPS_AIROHA_RESET_WAKE
+#define GPS_SLEEP_INT (-1) // no idle_int line on this board
 #define GPS_BAUDRATE 9600
 #define PIN_GPS_EN (36)
 #define GPS_EN_ACTIVE HIGH
