@@ -67,6 +67,15 @@ bool PositionModule::handleReceivedProtobuf(const meshtastic_MeshPacket &mp, mes
         return true;
     }
 
+#ifdef LOWMESH_POSITION_PHONE_ONCE
+    // Our own broadcast delivered back to us: it was built from localPosition at channel precision, without
+    // the fix timestamp or quality, so storing it would replace the full GPS fix with a coarser copy
+    if (isFromUs(&mp) && prevPacketId && mp.id == prevPacketId) {
+        precision = getPositionPrecisionForChannel(mp.channel); // alterReceivedProtobuf() runs next
+        return false;
+    }
+#endif
+
     // FIXME this can in fact happen with packets sent from EUD (src=RX_SRC_USER)
     // to set fixed location, EUD-GPS location or just the time (see also issue #900)
     bool isLocal = false;
@@ -91,6 +100,16 @@ bool PositionModule::handleReceivedProtobuf(const meshtastic_MeshPacket &mp, mes
             // phone-submitted one that still needs it applied.
             precision = getPositionPrecisionForChannel(mp.channel);
             return false;
+#ifdef LOWMESH_POSITION_PHONE_ONCE
+        } else if (config.position.gps_mode == meshtastic_Config_PositionConfig_GpsMode_ENABLED) {
+            // Our own GPS owns the position, so take only the time from the phone. A backgrounded iPhone keeps
+            // resending a stale cached location, which would replace the GPS fix (and carries no satellite count).
+            LOG_DEBUG("Ignore phone position except time: GPS enabled");
+            if (p.time && channels.getByIndex(mp.channel).role == meshtastic_Channel_Role_PRIMARY)
+                trySetRtc(p, isLocal);
+            precision = getPositionPrecisionForChannel(mp.channel); // alterReceivedProtobuf() runs next
+            return false;
+#endif
         } else {
             LOG_TRACE("Incoming update from MYSELF");
             nodeDB->setLocalPosition(p);
@@ -474,7 +493,13 @@ bool PositionModule::sendOurPosition(NodeNum dest, bool wantReplies, uint8_t cha
         p->channel = channel;
 
     // Rejected (full TX queue, duty cycle abort) means released unsent: never stamp the cadence.
+#ifdef LOWMESH_POSITION_PHONE_ONCE
+    // No copy to the phone: it already gets each new position at full precision, and a copy at the channel
+    // precision showed up as a second, coarser entry (hundreds of metres off at precision 15)
+    ErrorCode res = service->sendToMesh(p, RX_SRC_LOCAL, false);
+#else
     ErrorCode res = service->sendToMesh(p, RX_SRC_LOCAL, true);
+#endif
     if (res != ERRNO_OK && res != ERRNO_SHOULD_RELEASE) {
         LOG_WARN("Position send rejected by router: 0x%x", res);
         return false;
@@ -563,12 +588,22 @@ int32_t PositionModule::runOnce()
     // Only send while the queue is empty (phone assumed connected), like telemetry. The cadence
     // stamp only advances when a packet was actually queued, so a guard or allocation failure
     // retries on the next tick instead of waiting out a full interval.
+#ifdef LOWMESH_POSITION_PHONE_ONCE
+    // Each new position goes to the phone once, on the first tick the phone queue is free (a backgrounded
+    // iPhone can leave it full for a while). No fixed cadence: the same position is never sent twice.
+    if (nodeDB->hasValidPosition(node) && service->isToPhoneQueueEmpty() && !positionAlreadyOnPhone() &&
+        sendOurPositionToPhone()) {
+        lastPhoneSendMs = now;
+        markPositionOnPhone();
+    }
+#else
     if (shouldSendPositionToPhone(nodeDB->hasValidPosition(node), service->isToPhoneQueueEmpty(), hasSentPositionToPhone, now,
                                   lastPhoneSendMs, sendToPhoneIntervalMs) &&
         sendOurPositionToPhone()) {
         hasSentPositionToPhone = true;
         lastPhoneSendMs = now;
     }
+#endif
 
     // We limit our GPS broadcasts to a max rate
     uint32_t intervalMs = Default::getConfiguredOrDefaultMsScaled(
@@ -737,7 +772,39 @@ void PositionModule::handleNewPosition()
         if (!nodeDB->copyNodePosition(node->num, selfPos))
             return;
         trySmartBroadcast(selfPos, Time::stampMillis());
+#ifdef LOWMESH_POSITION_PHONE_ONCE
+        sendNewPositionToPhone();
+#endif
     }
 }
+
+#ifdef LOWMESH_POSITION_PHONE_ONCE
+// A position counts as new when its fix timestamp (or, without one, its time) or coordinates change.
+// Republishing the same fix (GPS wake, 60 s phone cadence) then never shows up twice on the phone.
+bool PositionModule::positionAlreadyOnPhone() const
+{
+    uint32_t stamp = localPosition.timestamp ? localPosition.timestamp : localPosition.time;
+    return hasSentPositionToPhone && stamp == phonePosStamp && localPosition.latitude_i == phonePosLat &&
+           localPosition.longitude_i == phonePosLon;
+}
+
+void PositionModule::markPositionOnPhone()
+{
+    phonePosStamp = localPosition.timestamp ? localPosition.timestamp : localPosition.time;
+    phonePosLat = localPosition.latitude_i;
+    phonePosLon = localPosition.longitude_i;
+    hasSentPositionToPhone = true;
+}
+
+void PositionModule::sendNewPositionToPhone()
+{
+    if (positionAlreadyOnPhone() || !service->isToPhoneQueueEmpty())
+        return; // runOnce() sends it within 5 s of the phone queue emptying
+    if (sendOurPositionToPhone()) {
+        lastPhoneSendMs = Time::stampMillis();
+        markPositionOnPhone();
+    }
+}
+#endif
 
 #endif

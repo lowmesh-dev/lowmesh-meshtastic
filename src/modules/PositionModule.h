@@ -84,6 +84,15 @@ class PositionModule : public ProtobufModule<meshtastic_Position>, private concu
     bool hasSentPositionToPhone = false;
     uint32_t lastPhoneSendMs = 0;
     static constexpr uint32_t sendToPhoneIntervalMs = 60 * 1000; // Matches telemetry's local cadence
+#ifdef LOWMESH_POSITION_PHONE_ONCE
+    // The phone gets each position once: the fix timestamp and coordinates it was last given
+    uint32_t phonePosStamp = 0;
+    int32_t phonePosLat = 0, phonePosLon = 0;
+    bool positionAlreadyOnPhone() const;
+    void markPositionOnPhone();
+    // Hands a new position to the phone now instead of waiting for the next runOnce() tick
+    void sendNewPositionToPhone();
+#endif
     struct SmartPosition getDistanceTraveledSinceLastSend(meshtastic_PositionLite currentPosition);
     // Broadcast early when we have moved far enough since the last send, subject to the minimum
     // interval. Stamps the cadence and the last-sent coords only on a send that went out.

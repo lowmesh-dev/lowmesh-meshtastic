@@ -347,7 +347,7 @@ def manifest_write(files, env, ram_bytes=None, flash_bytes=None):
 Import("projenv")
 
 prefsLoc = projenv["PROJECT_DIR"] + "/version.properties"
-verObj = readProps(prefsLoc)
+verObj = readProps(prefsLoc, env.GetProjectOption("custom_meshtastic_sha", "") or None)
 print(f"Using meshtastic platformio-custom.py, firmware version {verObj['long']} on {env.get('PIOENV')}")
 
 # get repository owner if git is installed
@@ -419,6 +419,13 @@ flags = [
         "-DAPP_REPO=" + repo_owner,
         "-DBUILD_EPOCH=" + str(build_epoch),
     ] + pref_flags
+
+# LowMesh: release number + the fork's own commit, e.g. 1.0.0.b1f3165 (the Meshtastic version keeps the upstream hash)
+lowmesh_version = env.GetProjectOption("custom_lowmesh_version", "")
+if lowmesh_version:
+    if verObj.get("sha"):
+        lowmesh_version += "." + verObj["sha"]
+    flags.append("-DLOWMESH_VERSION=" + env.StringifyMacro(lowmesh_version))
 
 print("Using flags:")
 for flag in flags:

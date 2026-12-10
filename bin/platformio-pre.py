@@ -9,7 +9,7 @@ if platform.name == "native":
 else:
     from readprops import readProps
     prefsLoc = env["PROJECT_DIR"] + "/version.properties"
-    verObj = readProps(prefsLoc)
+    verObj = readProps(prefsLoc, env.GetProjectOption("custom_meshtastic_sha", "") or None)
     env.Replace(PROGNAME=f"firmware-{env.get('PIOENV')}-{verObj['long']}")
     env.Replace(ESP32_FS_IMAGE_NAME=f"littlefs-{env.get('PIOENV')}-{verObj['long']}")
 

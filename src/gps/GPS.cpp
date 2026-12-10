@@ -1791,6 +1791,7 @@ void GPS::lc76gWakeStep()
             return;
         lc76gWake = Lc76gWake::None;
         clearBuffer();
+        lc76gLogNextNmea = true;
         LOG_DEBUG_GPS("LC76G: out of backup mode");
         break;
     case Lc76gWake::None:
@@ -1893,8 +1894,15 @@ int32_t GPS::runOnce()
             // Publish immediately (rather than via the block below, which would clear fixHoldEnds) so the
             // time-only state reaches the UI without waiting for a location. Safe without a valid location:
             // PositionModule::handleNewPosition ignores invalid positions.
-            shouldPublish = true;
-            publishUpdate();
+#ifdef LOWMESH_GPS_LC76G
+            // Out of backup mode the RTC gives the time at once; publishing now would resend the last
+            // cycle's fix with a new time. The clock is already set, so wait for this cycle's fix.
+            if (!hasValidLocation)
+#endif
+            {
+                shouldPublish = true;
+                publishUpdate();
+            }
         }
 
         // 2. Got a lock for the first time, or 3. Got a lock after turning back on
@@ -2635,6 +2643,21 @@ bool GPS::whileActive()
         debugmsg += vformat("%c", (c >= 32 && c <= 126) ? c : '.');
 #endif
         isValid |= reader.encode(c);
+#ifdef LOWMESH_GPS_LC76G
+        if (lc76gLogNextNmea && c == '\r') {
+            const char *line = (const char *)UBXscratch;
+            unsigned int len = charsInBuf;
+            while (len && *line == '\n') {
+                line++;
+                len--;
+            }
+            // A line split across two reads does not start with '$'; the next one will
+            if (len > 6 && line[0] == '$' && (!strncmp(line + 3, "GGA", 3) || !strncmp(line + 3, "RMC", 3))) {
+                LOG_INFO("LC76G: first NMEA after wake: %.*s", (int)(len > 48 ? 48 : len), line);
+                lc76gLogNextNmea = false;
+            }
+        }
+#endif
         if (charsInBuf > sizeof(UBXscratch) - 10 || c == '\r') {
             if (strnstr((char *)UBXscratch, "$GPTXT,01,01,02,u-blox ag - www.u-blox.com*50", charsInBuf)) {
                 rebootsSeen++;

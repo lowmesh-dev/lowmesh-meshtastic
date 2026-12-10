@@ -256,6 +256,8 @@ class GPS : private concurrency::OSThread
     Lc76gWake lc76gWake = Lc76gWake::None;
     uint32_t lc76gWakeStart = 0;
     void lc76gWakeStep();
+    // Log the first GGA/RMC after a wake: its time shows whether backup mode kept the module's clock
+    bool lc76gLogNextNmea = false;
 #endif
 
     uint8_t numSatellites = 0;

@@ -54,7 +54,9 @@
 #define NRF52_BLE_CONN_SLOW_MIN_INTERVAL 128
 #define NRF52_BLE_CONN_SLOW_MAX_INTERVAL 192
 #define NRF52_BLE_CONN_SLOW_SLAVE_LATENCY 6
-#define NRF52_BLE_CONN_SLOW_SUP_TIMEOUT 800
+// Apple limits (Accessory Design Guidelines): timeout 2-6 s, max interval x (latency + 1) <= 2 s and x 3 < timeout.
+// 240 ms x 7 = 1.68 s, x 3 = 5.04 s < 6 s. iOS rejects an update that breaks them (8 s did).
+#define NRF52_BLE_CONN_SLOW_SUP_TIMEOUT 600
 // PPCP (GAP preferred connection parameters) — steady-state hint for centrals that read it
 #define NRF52_BLE_PPCP_MIN_INTERVAL NRF52_BLE_CONN_SLOW_MIN_INTERVAL
 #define NRF52_BLE_PPCP_MAX_INTERVAL NRF52_BLE_CONN_SLOW_MAX_INTERVAL

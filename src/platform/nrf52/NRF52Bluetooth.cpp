@@ -88,6 +88,13 @@ static void setPpcp()
 
 static void onBleGapEvent(ble_evt_t *evt)
 {
+    if (evt->header.evt_id == BLE_GAP_EVT_CONN_PARAM_UPDATE) {
+        // What the phone actually settled on (it may refuse or change what we asked for)
+        const auto &cp = evt->evt.gap_evt.params.conn_param_update.conn_params;
+        LOG_INFO("BLE conn params now: %u ms interval, latency=%u, %u ms timeout", cp.max_conn_interval * 5 / 4, cp.slave_latency,
+                 cp.conn_sup_timeout * 10);
+        return;
+    }
     if (evt->header.evt_id != BLE_GAP_EVT_CONN_PARAM_UPDATE_REQUEST) {
         return;
     }
@@ -368,7 +375,8 @@ void startAdv(void)
     /* Start Advertising
      * - Enable auto advertising if disconnected
 #ifdef LOWMESH_BLE_CONN_PARAMS
-     * - Fast: 152.5 ms (244 units), slow: 1 s (1600 units). Fast for 30 s then slow.
+     * - Fast: 20 ms (32 units) for 30 s, then 1022.5 ms (1636 units), as Apple QA1931 asks; iPhones in the
+     *   background find those intervals reliably.
 #else // !LOWMESH_BLE_CONN_PARAMS
      * - Interval:  fast mode = 20 ms, slow mode = 417,5 ms
      * - Timeout for fast mode is 30 seconds
@@ -382,7 +390,7 @@ void startAdv(void)
      */
     Bluefruit.Advertising.restartOnDisconnect(true);
 #ifdef LOWMESH_BLE_CONN_PARAMS
-    Bluefruit.Advertising.setInterval(244, 1600); // min 152.5 ms, max 1 s; unit = 0.625 ms
+    Bluefruit.Advertising.setInterval(32, 1636); // 20 ms for 30 s, then 1022.5 ms (Apple QA1931); unit = 0.625 ms
     Bluefruit.Advertising.setFastTimeout(30);     // use fast interval for 30 s, then slow
 #else // !LOWMESH_BLE_CONN_PARAMS
     Bluefruit.Advertising.setInterval(32, 668); // in unit of 0.625 ms
@@ -650,7 +658,7 @@ void NRF52Bluetooth::resumeAdvertising()
 
     Bluefruit.Advertising.restartOnDisconnect(true);
 #ifdef LOWMESH_BLE_CONN_PARAMS
-    Bluefruit.Advertising.setInterval(244, 1600); // min 152.5 ms, max 1 s; unit = 0.625 ms
+    Bluefruit.Advertising.setInterval(32, 1636); // 20 ms for 30 s, then 1022.5 ms (Apple QA1931); unit = 0.625 ms
     Bluefruit.Advertising.setFastTimeout(30);     // number of seconds in fast mode
 #else // !LOWMESH_BLE_CONN_PARAMS
     Bluefruit.Advertising.setInterval(32, 668); // in unit of 0.625 ms
