@@ -1,10 +1,12 @@
 # LowMesh changes to Meshtastic firmware
 
-Private fork. Local git only: the `upstream` remote can fetch but has push disabled, and the folder is in `D:\LowMesh\.gitignore`.
+Public fork: https://github.com/lowmesh-dev/lowmesh-meshtastic. Releases (uf2/zip/hex per device) are on its Releases page. The `upstream` remote (meshtastic/firmware) is fetch-only.
 
 - **Base:** `v2.8.2.d5f1619` (alpha)
-- **Branch:** `lowmesh`, one commit per area
-- **Previous base:** tag `ranger-2.7.26` is `firmware-2.7.26.54e0d8d_RANGER` exactly, split into the same areas on `v2.7.26.54e0d8d`.
+- **Branches:** one per Meshtastic version, one commit per area
+  - `lowmesh-2.8` (default): on `v2.8.2.d5f1619`, Pocket-Scout/Ranger/Solar
+  - `lowmesh-2.7`: the earlier Ranger-only firmware on `v2.7.26.54e0d8d`, kept for reference (none of the later fixes)
+- **Releases:** tag `lowmesh-v<version>` on the commit the release files were built from
 
 ## Build
 
@@ -15,7 +17,7 @@ pio run -e lowmesh-pocket-solar
 pio run -e lowmesh-pocket-ranger-gpsdebug   # raw NMEA, 5 Hz, GPS status every 2 s
 ```
 
-Output in `.pio/build/<env>/`, named `firmware-<env>-<version>.<commit>`:
+Output in `.pio/build/<env>/`, named `firmware-<env>-<Meshtastic version>.<upstream commit>`:
 
 | File | Use |
 |---|---|
@@ -23,17 +25,18 @@ Output in `.pio/build/<env>/`, named `firmware-<env>-<version>.<commit>`:
 | `.zip` | nRF DFU package: BLE OTA from the nRF/Meshtastic apps, or `adafruit-nrfutil dfu serial` over USB |
 | `.hex` | SWD flashing (J-Link, nrfjprog, pyOCD) |
 
-The file name carries the commit hash of `HEAD` at build time, so commit before building a release; old builds stay in the folder.
+The LowMesh version inside the build carries the fork's `HEAD` commit (e.g. `1.0.0.9e7fe03`), so commit and push before building a release; old builds stay in the folder.
 
 MeshCore pins a different `framework-arduinoadafruitnrf52`. Build it with `meshcore-lowmesh\lowmesh_build.cmd` (separate PlatformIO core dir), and never build both at once.
 
 ## Upgrading to a new Meshtastic release
 
 ```
-git fetch --depth 1 upstream tag <new-tag>
-git switch -c lowmesh-next lowmesh
-git rebase --onto <new-tag> v2.8.2.d5f1619 lowmesh-next
-# fix conflicts commit by commit, build, test, then move `lowmesh` to lowmesh-next
+git fetch upstream tag <new-tag>
+git switch -c lowmesh-<new> lowmesh-2.8
+git rebase --onto <new-tag> v2.8.2.d5f1619 lowmesh-<new>
+# fix conflicts commit by commit, update custom_meshtastic_sha, build, test,
+# push the new branch and make it the default; keep lowmesh-2.8 as it is
 ```
 
 ## Device family
@@ -41,11 +44,11 @@ git rebase --onto <new-tag> v2.8.2.d5f1619 lowmesh-next
 | Device | Variant folder | Env | Status |
 |---|---|---|---|
 | Pocket-Scout (std / PRO) | `variants/nrf52840/lowmesh_pocket` | `lowmesh-pocket-scout` | builds; same PCB |
-| Pocket-Ranger (std / PRO) | `variants/nrf52840/lowmesh_pocket` | `lowmesh-pocket-ranger` | ported, builds |
+| Pocket-Ranger (std / PRO) | `variants/nrf52840/lowmesh_pocket` | `lowmesh-pocket-ranger` | builds; same PCB |
 | Pocket-Solar (std / PRO) | `variants/nrf52840/lowmesh_pocket` | `lowmesh-pocket-solar` | builds; same PCB |
 | BaseCamp-PoE | – | – | needs hardware details |
 
-Scout, Ranger and Solar share one PCB, so they share the variant; each env adds `LOWMESH_DEVICE_POCKET_{SCOUT,RANGER,SOLAR}`. PRO = GNSS + SHT40. Plan: decide PRO at boot by whether the SHT40 answers on I2C.
+Scout, Ranger and Solar share one PCB, so they share the variant; each env adds `LOWMESH_DEVICE_POCKET_{SCOUT,RANGER,SOLAR}`. PRO = GNSS + SHT40. PRO is decided at boot by whether the SHT40 answers on I2C.
 
 On each upgrade, run `git diff <old-tag> <new-tag> -- variants/nrf52840/rak4631` and port anything relevant into `lowmesh_pocket`.
 
@@ -64,7 +67,7 @@ Every change to a shared `src/` file is behind a flag that only the `lowmesh_poc
 | BLE | Fast conn params (100–150 ms) during config, slow (160–240 ms, latency 6, 6 s timeout) after, both within Apple's limits; PPCP; adv 20 ms for 30 s then 1022.5 ms (Apple QA1931); +4 dBm TX; logs the params the phone settles on | `src/platform/nrf52/NRF52Bluetooth.cpp`, `NRF52BleConnParams.h` | `LOWMESH_BLE_CONN_PARAMS` | no |
 | BLE | Device name `LowMesh_MT_XXXX` (last 2 MAC bytes, uppercase hex) | `src/main.cpp` | `LOWMESH_BLE_NAME_PREFIX` | no |
 | Names | Default node names in uppercase hex: long `LowMesh AB3C`, short `AB3C` (set on first boot / factory reset only). BLE name check for the default short name ignores case | `src/mesh/NodeDB.cpp`, `src/main.cpp` | `LOWMESH_UPPERCASE_NAMES`, `LOWMESH_LONG_NAME_PREFIX` | no |
-| Version | Meshtastic version pinned to the upstream base commit (`custom_meshtastic_sha = d5f1619` -> `2.8.2.d5f1619`, also the file names); LowMesh version = `custom_lowmesh_version` + fork commit (`1.0.0.b1f3165`): info packet, BLE DIS Software Rev, boot log. Update `custom_meshtastic_sha` when rebasing on a new upstream | `bin/readprops.py`, `bin/platformio-pre.py`, `bin/platformio-custom.py`, Pocket `platformio.ini`, `src/lowmesh/LowMeshDevice.*`, `NRF52Bluetooth.cpp` | `custom_meshtastic_sha`, `custom_lowmesh_version` | no |
+| Version | Meshtastic version pinned to the upstream base commit (`custom_meshtastic_sha = d5f1619` -> `2.8.2.d5f1619`, also the file names); LowMesh version = `custom_lowmesh_version` + fork commit (`1.0.0.9e7fe03`): info packet, BLE DIS Software Rev, boot log. Update `custom_meshtastic_sha` when rebasing on a new upstream | `bin/readprops.py`, `bin/platformio-pre.py`, `bin/platformio-custom.py`, Pocket `platformio.ini`, `src/lowmesh/LowMeshDevice.*`, `NRF52Bluetooth.cpp` | `custom_meshtastic_sha`, `custom_lowmesh_version` | no |
 | BLE | Service Changed indication to each bonded phone once per firmware version, so Android rediscovers the GATT table after an update (state in `/prefs/lowmesh_gatt.bin`). Secured callback also registered in NO_PIN mode | `src/lowmesh/LowMeshBleGatt.*`, 3 hooks in `NRF52Bluetooth.cpp` | `LOWMESH_BLE_SERVICE_CHANGED` | no |
 | Buzzer/button | Boot beep; long-long press toggles buzzer (`INPUT_BROKER_BUZZER_TOGGLE`); buzzer off by default | `buzz.*`, `InputBroker.*`, `SystemCommandsModule.cpp`, `main.cpp`, `NodeDB.cpp` (ext-notif defaults) | `LOWMESH_BUZZER` | no |
 | Buzzer/button | Device defaults: buzzer mode ALL, button on PIN_BUTTON1, buzzer pin unset | `variant.cpp` `variantDefaultConfig()` | own variant | n/a |
@@ -103,7 +106,7 @@ Info reply payload, format v1:
 | 5 | 1 | reserved (0) |
 | 6 | … | NUL-terminated strings: company, model, hardware rev, Meshtastic version, LowMesh version |
 
-Example (Pocket-Ranger PRO): `4C 4D 01 02 07 00` `LowMesh\0` `Pocket-Ranger\0` `1.0\0` `2.8.2.d5f1619\0` `1.0.0.b1f3165\0`.
+Example (Pocket-Ranger PRO): `4C 4D 01 02 07 00` `LowMesh\0` `Pocket-Ranger\0` `1.0\0` `2.8.2.d5f1619\0` `1.0.0.9e7fe03\0`.
 
 Dropped in the 2.8.2 port:
 - **SHT4x readSerial fallback.** 2.8.2 replaced `SHT4XSensor` with the generic `SHTXXSensor`, which doesn't call `readSerial()`. Verify on hardware that the SHT40 is detected.
