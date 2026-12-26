@@ -44,6 +44,9 @@
 #include "modules/TrafficManagementModule.h"
 #endif
 #include "xmodem.h"
+#ifdef LOWMESH_UPPERCASE_NAMES
+#include "lowmesh/LowMeshNames.h"
+#endif
 #include <ErriezCRC32.h>
 #include <algorithm>
 #include <pb_decode.h>
@@ -610,6 +613,13 @@ NodeDB::NodeDB()
     myNodeInfo.firmware_edition = meshtastic_FirmwareEdition_VANILLA;
 #endif
     pickNewNodeNum();
+
+#ifdef LOWMESH_UPPERCASE_NAMES
+    // Fix default names that a factory reset on older firmware made from the node number (saved below, CRC compare)
+    if (lowmesh::repairDefaultNames(owner.long_name, sizeof(owner.long_name), owner.short_name, sizeof(owner.short_name),
+                                    ourMacAddr, getNodeNum()))
+        LOG_INFO("Default names set back to the MAC suffix: %s / %s", owner.long_name, owner.short_name);
+#endif
 
     // Set our board type so we can share it with others
     owner.hw_model = HW_VENDOR;
@@ -2349,7 +2359,8 @@ void NodeDB::installDefaultDeviceState()
 #ifdef USERPREFS_CONFIG_OWNER_LONG_NAME
     snprintf(owner.long_name, sizeof(owner.long_name), (const char *)USERPREFS_CONFIG_OWNER_LONG_NAME);
 #elif defined(LOWMESH_LONG_NAME_PREFIX)
-    snprintf(owner.long_name, sizeof(owner.long_name), LOWMESH_LONG_NAME_PREFIX " %04X", getNodeNum() & 0x0ffff);
+    snprintf(owner.long_name, sizeof(owner.long_name), LOWMESH_LONG_NAME_PREFIX " %02X%02X", ourMacAddr[4],
+             ourMacAddr[5]); // from the MAC, not the node number: it stays the same across factory resets
 #else
     snprintf(owner.long_name, sizeof(owner.long_name), "Meshtastic %04x", getNodeNum() & 0x0ffff);
 #endif
@@ -2359,7 +2370,7 @@ void NodeDB::installDefaultDeviceState()
 #ifdef USERPREFS_CONFIG_OWNER_SHORT_NAME
     snprintf(owner.short_name, sizeof(owner.short_name), (const char *)USERPREFS_CONFIG_OWNER_SHORT_NAME);
 #elif defined(LOWMESH_UPPERCASE_NAMES)
-    snprintf(owner.short_name, sizeof(owner.short_name), "%04X", getNodeNum() & 0x0ffff);
+    lowmesh::macSuffix(owner.short_name, ourMacAddr);
 #else
     snprintf(owner.short_name, sizeof(owner.short_name), "%04x", getNodeNum() & 0x0ffff);
 #endif
